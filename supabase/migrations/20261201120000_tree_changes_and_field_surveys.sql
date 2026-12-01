@@ -989,6 +989,13 @@ CREATE POLICY "Service role can manage all tree changes" ON trees.tree_changes
 
 DROP POLICY IF EXISTS "Tree surveys are viewable by everyone" ON field.tree_surveys;
 CREATE POLICY "Tree surveys are viewable by everyone" ON field.tree_surveys FOR SELECT USING (true);
+-- Like tree_changes: a survey of a hidden tree, or in a campaign the caller
+-- may not read, stays hidden.
+DROP POLICY IF EXISTS "Dataset access level" ON field.tree_surveys;
+CREATE POLICY "Dataset access level" ON field.tree_surveys AS RESTRICTIVE FOR SELECT
+    USING ((SELECT NOT shared.has_restricted_campaigns())
+           OR (tree_entity_id NOT IN (SELECT shared.hidden_tree_entity_ids())
+               AND (campaign_id IS NULL OR campaign_id IN (SELECT shared.readable_campaign_ids()))));
 DROP POLICY IF EXISTS "Contributors can create tree surveys" ON field.tree_surveys;
 CREATE POLICY "Contributors can create tree surveys" ON field.tree_surveys
     FOR INSERT TO authenticated WITH CHECK (shared.is_contributor());

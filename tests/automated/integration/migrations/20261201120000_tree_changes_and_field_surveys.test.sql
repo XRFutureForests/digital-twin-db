@@ -251,4 +251,18 @@ SELECT 'R4 survey via public' AS t, state, surveyed_by FROM field.tree_surveys
  WHERE tree_entity_id = (SELECT tree_entity_id FROM tt WHERE n=8);
 RESET ROLE;
 
+-- R5: surveys of a campaign anon may not read stay hidden from anon
+UPDATE shared.campaigns SET access_level = 'registered' WHERE campaign_id = (SELECT campaign_id FROM camp);
+GRANT SELECT ON camp TO anon;
+SELECT set_config('request.jwt.claims', '{"role":"anon"}', true);
+SET LOCAL ROLE anon;
+DO $$
+DECLARE n int;
+BEGIN
+  SELECT count(*) INTO n FROM public.tree_surveys WHERE campaign_id = (SELECT campaign_id FROM camp);
+  IF n = 0 THEN RAISE NOTICE 'R5 ok: anon sieht keine Erhebung der Kampagne';
+  ELSE RAISE NOTICE 'R5 FEHLER: anon sieht % Erhebungen', n; END IF;
+END $$;
+RESET ROLE;
+
 ROLLBACK;
