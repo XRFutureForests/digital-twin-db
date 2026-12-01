@@ -127,7 +127,7 @@ WITH newest AS (
       FROM trees.trees t
       JOIN shared.variant_types vt ON vt.variant_type_id = t.variant_type_id
       LEFT JOIN shared.variants v ON v.variant_id = t.variant_id
-     WHERE vt.variant_type_name NOT IN ('simulated_growth', 'model_output', 'user_input')
+     WHERE vt.variant_type_name NOT IN ('simulated_growth', 'model_output', 'user_input', 'post_harvest')
      ORDER BY COALESCE(t.tree_entity_id::text, t.tree_id::text),
               t.measurement_date DESC NULLS LAST,
               v.sort_order DESC NULLS LAST,
@@ -336,7 +336,20 @@ $$;
 -- Same selection as the prototype (archive/simple-db-writes/apply_fork.R):
 -- removals of the thinning first, then skid roads (half the road width),
 -- windthrow and biotic areas; crop trees are never taken. Per tree one
--- shared.management_events_trees row and one 'harvest' change.
+-- shared.management_events_trees row and one 'harvest' change. Then the
+-- post-harvest variant: a child of the base variant holding its trees (and
+-- stems) minus every tree harvested so far. Other per-tree tables (QSMs,
+-- crowns, microhabitats) stay with the base rows.
+
+-- A derived forest state, not a measurement: the views of the current state
+-- and the reconcile trigger skip it like simulated variants.
+ALTER TABLE shared.variant_types DROP CONSTRAINT IF EXISTS chk_variant_type_name;
+ALTER TABLE shared.variant_types ADD CONSTRAINT chk_variant_type_name CHECK (variant_type_name IN (
+    'original', 'processed', 'manual', 'simulated_growth', 'user_input', 'sensor_derived',
+    'model_output', 'repeat_measurement', 'post_harvest'));
+INSERT INTO shared.variant_types (variant_type_name, description)
+VALUES ('post_harvest', 'Forest state after a recorded harvest (derived from its base variant)')
+ON CONFLICT (variant_type_name) DO NOTHING;
 
 CREATE OR REPLACE FUNCTION management.apply_plan(
     p_plan_id    integer,
@@ -349,8 +362,10 @@ DECLARE
     who      text := COALESCE(auth.uid()::text, p_entered_by, 'system');
     ev_id    integer;
     harv_id  integer;
+    post_id  integer;
+    cols     text;
 BEGIN
-    SELECT fk.plan_id, fk.is_committed, fk.description, a.location_id
+    SELECT fk.plan_id, fk.state, fk.description, fk.base_variant_id, a.location_id
       INTO f
       FROM management.plans fk JOIN management.areas a ON a.area_id = fk.area_id
      WHERE fk.plan_id = p_plan_id
@@ -361,7 +376,7 @@ BEGIN
     IF NOT (management.can_edit_plan(p_plan_id) OR trees.may_resolve_tree_changes()) THEN
         RAISE EXCEPTION 'Keine Berechtigung, Plan #% anzuwenden.', p_plan_id USING ERRCODE = '42501';
     END IF;
-    IF f.is_committed THEN
+    IF f.state = 'applied' THEN
         RAISE EXCEPTION 'Plan #% wurde bereits angewandt.', p_plan_id;
     END IF;
 
@@ -419,7 +434,47 @@ BEGIN
            'harvest', 'app', p_event_date, p_plan_id, ev_id, who
       FROM _harvest h;
 
-    UPDATE management.plans SET is_committed = true WHERE plan_id = p_plan_id;
+    INSERT INTO shared.variants (location_id, scenario_id, variant_type_id, variant_name,
+                                 simulation_year, sort_order, parent_variant_id, description)
+    SELECT b.location_id, b.scenario_id, vt.variant_type_id, 'plan_' || p_plan_id || '_post_harvest',
+           extract(year FROM p_event_date)::integer,
+           (SELECT max(v.sort_order) + 1 FROM shared.variants v
+             WHERE v.location_id = b.location_id AND v.scenario_id = b.scenario_id),
+           b.variant_id,
+           'Nach der Ernte von Plan #' || p_plan_id || COALESCE(': ' || f.description, '')
+      FROM shared.variants b JOIN shared.variant_types vt ON vt.variant_type_name = 'post_harvest'
+     WHERE b.variant_id = f.base_variant_id
+    RETURNING variant_id INTO post_id;
+
+    -- Copy every stored column, so a column added to trees later comes along
+    SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position) INTO cols
+      FROM information_schema.columns
+     WHERE table_schema = 'trees' AND table_name = 'trees' AND is_generated = 'NEVER'
+       AND column_name NOT IN ('tree_id', 'variant_id', 'parent_tree_id', 'variant_type_id',
+                               'created_at', 'updated_at', 'created_by', 'updated_by');
+    EXECUTE format(
+        'INSERT INTO trees.trees (variant_id, parent_tree_id, variant_type_id, created_by, %s)
+         SELECT $1, t.tree_id, v.variant_type_id, $2, t.%s
+           FROM trees.trees t, shared.variants v
+          WHERE t.variant_id = $3 AND v.variant_id = $1
+            AND t.tree_entity_id NOT IN (SELECT c.tree_entity_id FROM trees.v_trees_current c
+                                          WHERE c.location_id = t.location_id AND c.is_harvested)',
+        cols, replace(cols, ', ', ', t.'))
+    USING post_id, who, f.base_variant_id;
+
+    SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position) INTO cols
+      FROM information_schema.columns
+     WHERE table_schema = 'trees' AND table_name = 'stems' AND is_generated = 'NEVER'
+       AND column_name NOT IN ('stem_id', 'tree_id', 'created_at', 'updated_at');
+    EXECUTE format(
+        'INSERT INTO trees.stems (tree_id, %s)
+         SELECT n.tree_id, s.%s FROM trees.trees n JOIN trees.stems s ON s.tree_id = n.parent_tree_id
+          WHERE n.variant_id = $1',
+        cols, replace(cols, ', ', ', s.'))
+    USING post_id;
+
+    UPDATE management.plans SET state = 'applied', post_harvest_variant_id = post_id
+     WHERE plan_id = p_plan_id;
 
     RETURN QUERY SELECT h.cause, count(*)::integer FROM _harvest h GROUP BY h.cause ORDER BY 1;
 END;
@@ -792,7 +847,7 @@ BEGIN
     END IF;
     SELECT x.variant_type_name INTO vt FROM shared.variant_types x
      WHERE x.variant_type_id = r.variant_type_id;
-    IF vt IN ('simulated_growth', 'model_output', 'user_input') THEN
+    IF vt IN ('simulated_growth', 'model_output', 'user_input', 'post_harvest') THEN
         RETURN NULL;
     END IF;
     SELECT c.tree_id INTO cur_tid FROM trees.v_trees_current c

@@ -88,8 +88,50 @@ SELECT (SELECT max(plan_id) FROM management.plans), tree_entity_id, 'removal' FR
 SELECT 'T4 apply' AS t, * FROM management.apply_plan((SELECT max(plan_id) FROM management.plans), DATE '2026-11-20', 'tester');
 SELECT 'T4 in latest?' AS t, count(*) FROM trees.v_trees_latest WHERE tree_entity_id = (SELECT tree_entity_id FROM tt WHERE n=4);
 SELECT 'T4 field view' AS t, is_harvested, tree_status_name FROM field.v_trees_current WHERE tree_entity_id = (SELECT tree_entity_id FROM tt WHERE n=4);
+-- T4c: state applied; post-harvest variant = base variant minus every harvested tree, stems copied,
+-- and it never becomes the current row of a tree
+DO $$
+DECLARE p management.plans; n_base int; n_harv int; n_post int; n_stems int; n_cur int;
+BEGIN
+  SELECT * INTO p FROM management.plans WHERE plan_id = (SELECT max(plan_id) FROM management.plans);
+  SELECT count(*) INTO n_base FROM trees.trees WHERE variant_id = p.base_variant_id;
+  SELECT count(*) INTO n_harv FROM trees.trees t WHERE t.variant_id = p.base_variant_id
+     AND t.tree_entity_id IN (SELECT c.tree_entity_id FROM trees.v_trees_current c WHERE c.is_harvested);
+  SELECT count(*) INTO n_post FROM trees.trees WHERE variant_id = p.post_harvest_variant_id;
+  SELECT count(*) INTO n_stems FROM trees.stems s JOIN trees.trees t ON t.tree_id = s.tree_id
+   WHERE t.variant_id = p.post_harvest_variant_id;
+  SELECT count(*) INTO n_cur FROM trees.v_trees_current c JOIN trees.trees t ON t.tree_id = c.tree_id
+   WHERE t.variant_id = p.post_harvest_variant_id;
+  IF p.state = 'applied' AND n_harv >= 1 AND n_post = n_base - n_harv AND n_stems >= n_post AND n_cur = 0
+     AND NOT EXISTS (SELECT 1 FROM trees.trees WHERE variant_id = p.post_harvest_variant_id
+                       AND tree_entity_id = (SELECT tree_entity_id FROM tt WHERE n=4)) THEN
+    RAISE NOTICE 'T4c ok: % of % trees in the post-harvest variant', n_post, n_base;
+  ELSE
+    RAISE NOTICE 'T4c FEHLER: state %, base %, harvested %, post %, stems %, current %',
+      p.state, n_base, n_harv, n_post, n_stems, n_cur;
+  END IF;
+END $$;
+-- T4d: state only through apply_plan; drafts only for contributors
 DO $$ BEGIN
-  PERFORM management.apply_plan((SELECT max(plan_id) FROM management.plans));
+  SET LOCAL ROLE authenticated;
+  UPDATE management.plans SET state = 'open' WHERE plan_id = (SELECT max(plan_id) FROM management.plans);
+  RAISE NOTICE 'T4d FEHLER: state direkt geändert';
+EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'T4d ok: %', SQLERRM;
+END $$;
+RESET ROLE;
+INSERT INTO management.plans (area_id, base_variant_id, description)
+SELECT (SELECT max(area_id) FROM management.areas), variant_id, 'Test 89 draft' FROM tt WHERE n=4;
+SELECT set_config('request.jwt.claims', '{"role":"anon"}', true);
+SET LOCAL ROLE anon;
+SELECT 'T4e anon sees' AS t, count(*) FILTER (WHERE description = 'Test 89') AS applied,
+       count(*) FILTER (WHERE description = 'Test 89 draft') AS draft
+  FROM public.management_plans;
+RESET ROLE;
+SELECT set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-0000000000c1","role":"authenticated","app_metadata":{"role":"curator"}}', true);
+SELECT 'T4e curator sees draft' AS t, count(*) FROM public.management_plans WHERE description = 'Test 89 draft';
+DO $$ BEGIN
+  PERFORM management.apply_plan((SELECT plan_id FROM management.plans WHERE description = 'Test 89'));
   RAISE NOTICE 'T4b FEHLER: zweimal angewandt';
 EXCEPTION WHEN raise_exception THEN RAISE NOTICE 'T4b ok: %', SQLERRM;
 END $$;

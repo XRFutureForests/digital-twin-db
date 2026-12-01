@@ -32,7 +32,7 @@
 --     plan (management.can_edit_plan).
 --   * Names follow this database's conventions (plural tables, is_ booleans,
 --     unit suffixes): management_area -> areas, mng_id -> area_id,
---     management_fork -> plans, committed -> is_committed, management_feature ->
+--     management_fork -> plans, committed -> state, management_feature ->
 --     features, skid_width/skid_dist -> skid_width_m/skid_distance_m,
 --     thinning_tree -> tree_marks, ziel_bhd -> target_dbh_cm,
 --     spacing_radius -> spacing_radius_m, fork_lock -> plan_locks.
@@ -173,7 +173,10 @@ CREATE TABLE IF NOT EXISTS management.plans (
     base_variant_id integer NOT NULL REFERENCES shared.variants(variant_id),
     scenario_id     integer REFERENCES shared.scenarios(scenario_id),
     description     text,
-    is_committed    boolean NOT NULL DEFAULT false,
+    state           character varying(20) NOT NULL DEFAULT 'open'
+                    CHECK (state IN ('open', 'applied')),
+    is_published    boolean NOT NULL DEFAULT false,
+    post_harvest_variant_id integer REFERENCES shared.variants(variant_id) ON DELETE SET NULL,
     created_at      timestamptz NOT NULL DEFAULT now(),
     updated_at      timestamptz,
     created_by      character varying(200)
@@ -190,8 +193,12 @@ COMMENT ON COLUMN management.plans.base_variant_id IS
     'shared.variants row whose trees the plan was made on. Same site as the area.';
 COMMENT ON COLUMN management.plans.scenario_id IS
     'Optional shared.scenarios row the plan works towards (e.g. crop_tree_thinning). Same site as the area.';
-COMMENT ON COLUMN management.plans.is_committed IS
-    'The plan has been applied. Marks of a committed plan no longer show in v_thinning_open.';
+COMMENT ON COLUMN management.plans.state IS
+    'open: being planned, marks show in v_thinning_open. applied: management.apply_plan recorded the harvest; only apply_plan sets it. Several applied plans of one area are allowed.';
+COMMENT ON COLUMN management.plans.is_published IS
+    'An open plan shown to everyone (e.g. in Unreal). Unpublished open plans are drafts, visible to contributors only.';
+COMMENT ON COLUMN management.plans.post_harvest_variant_id IS
+    'shared.variants row apply_plan wrote: the base variant''s trees without the harvested ones (start state of a per-plan SILVA run).';
 
 
 CREATE TABLE IF NOT EXISTS management.features (
@@ -546,6 +553,21 @@ CREATE POLICY "Dataset access level" ON management.tree_marks AS RESTRICTIVE FOR
     USING ((SELECT NOT shared.has_restricted_campaigns())
            OR tree_entity_id NOT IN (SELECT shared.hidden_tree_entity_ids()));
 
+-- Drafts (open, unpublished plans) are visible to contributors only. The
+-- child tables follow the plans policy through the subquery.
+DROP POLICY IF EXISTS "Drafts for contributors only" ON management.plans;
+CREATE POLICY "Drafts for contributors only" ON management.plans AS RESTRICTIVE FOR SELECT
+    USING (state = 'applied' OR is_published OR (SELECT shared.is_contributor()));
+DO $$
+DECLARE t text;
+BEGIN
+    FOREACH t IN ARRAY ARRAY['features', 'tree_marks', 'thinning_parameters', 'plan_locks'] LOOP
+        EXECUTE format('DROP POLICY IF EXISTS "Drafts for contributors only" ON management.%I', t);
+        EXECUTE format('CREATE POLICY "Drafts for contributors only" ON management.%I AS RESTRICTIVE FOR SELECT '
+                       'USING (plan_id IN (SELECT p.plan_id FROM management.plans p))', t);
+    END LOOP;
+END $$;
+
 DROP POLICY IF EXISTS "Dataset access level" ON shared.management_events_trees;
 CREATE POLICY "Dataset access level" ON shared.management_events_trees AS RESTRICTIVE FOR SELECT
     USING ((SELECT NOT shared.has_restricted_campaigns())
@@ -558,8 +580,12 @@ CREATE POLICY "Dataset access level" ON shared.management_events_trees AS RESTRI
 
 GRANT SELECT ON ALL TABLES IN SCHEMA management TO anon, authenticated;
 GRANT ALL    ON ALL TABLES IN SCHEMA management TO service_role;
+-- state and post_harvest_variant_id are written by apply_plan only.
+GRANT INSERT (area_id, base_variant_id, scenario_id, description, is_published),
+      UPDATE (area_id, base_variant_id, scenario_id, description, is_published),
+      DELETE ON TABLE management.plans TO authenticated;
 GRANT INSERT, UPDATE, DELETE ON TABLE
-    management.areas, management.plans, management.features,
+    management.areas, management.features,
     management.tree_marks, management.thinning_parameters, management.plan_locks
     TO authenticated;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA management TO authenticated, service_role;
@@ -644,7 +670,7 @@ GRANT EXECUTE ON FUNCTION management.plan_lock_release(integer, text) TO authent
 -- -----------------------------------------------------------------------------
 
 -- Open marks with the tree's position: its row in the plan's base variant.
--- Marks of committed plans and of trees already harvested drop out.
+-- Marks of applied plans and of trees already harvested drop out.
 CREATE OR REPLACE VIEW management.v_thinning_open WITH (security_invoker = on) AS
 SELECT
     tt.plan_id,
@@ -670,7 +696,7 @@ JOIN trees.trees t ON t.tree_entity_id = tt.tree_entity_id
 LEFT JOIN trees.tree_status ts ON ts.tree_status_id = t.tree_status_id
 LEFT JOIN shared.taxa sp    ON sp.taxon_id = t.taxon_id
 LEFT JOIN shared.locations l   ON l.location_id = t.location_id
-WHERE NOT f.is_committed
+WHERE f.state = 'open'
   AND ts.tree_status_name IS DISTINCT FROM 'harvested';
 
 COMMENT ON VIEW management.v_thinning_open IS
@@ -705,7 +731,8 @@ SELECT feature_type_id, feature_type_name, description
   FROM management.feature_types;
 
 CREATE OR REPLACE VIEW public.management_plans WITH (security_invoker = on) AS
-SELECT plan_id, area_id, base_variant_id, scenario_id, description, is_committed,
+SELECT plan_id, area_id, base_variant_id, scenario_id, description, state, is_published,
+       post_harvest_variant_id,
        created_at, updated_at, created_by
   FROM management.plans;
 

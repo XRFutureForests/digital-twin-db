@@ -399,7 +399,7 @@ WITH newest AS (
       FROM trees.trees t
       JOIN shared.variant_types vt ON vt.variant_type_id = t.variant_type_id
       LEFT JOIN shared.variants v ON v.variant_id = t.variant_id
-     WHERE vt.variant_type_name NOT IN ('simulated_growth', 'model_output', 'user_input')
+     WHERE vt.variant_type_name NOT IN ('simulated_growth', 'model_output', 'user_input', 'post_harvest')
      ORDER BY COALESCE(t.tree_entity_id::text, t.tree_id::text),
               t.measurement_date DESC NULLS LAST,
               v.sort_order DESC NULLS LAST,
