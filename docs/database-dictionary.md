@@ -1,29 +1,31 @@
 # Data Dictionary
 
 > **Generated** by `scripts/utils/generate_schema_docs.py` from the database, as of migration
-> `20261117180000_soil_map_units`. Do not edit by hand: change the schema (and its `COMMENT ON`s) with a
+> `20261201130000_management_audit_and_display_names`. Do not edit by hand: change the schema (and its `COMMENT ON`s) with a
 > migration, then regenerate. The descriptions are the comments stored in the database.
 > How the schemas fit together, conventions and design notes: [database-schema.md](database-schema.md).
 
-Every table of the seven domain schemas. The REST API exposes most of them as a view of the
+Every table of the domain schemas. The REST API exposes most of them as a view of the
 same name in `public` (listed at the end); write and read through those.
 
 | Schema | Tables | Holds |
 |---|---:|---|
-| [`shared`](#shared) | 37 | Sites, scenarios and forest states, taxa, campaigns, events, processes, jobs, audit |
-| [`trees`](#trees) | 34 | Trees per forest state, stems, observations, SILVA output, tree structure, morphology lookups |
+| [`shared`](#shared) | 39 | Sites, scenarios and forest states, taxa, campaigns, events, processes, jobs, audit |
+| [`trees`](#trees) | 35 | Trees per forest state, stems, observations, SILVA output, tree structure, morphology lookups |
 | [`sensor`](#sensor) | 5 | Sensors, their time series, units, sensor-tree links |
 | [`environments`](#environments) | 1 | Climate and soil per location, scenario and period |
 | [`point_clouds`](#point_clouds) | 3 | Point clouds and scanners |
-| [`imagery`](#imagery) | 1 | Images |
+| [`imagery`](#imagery) | 4 | Images |
 | [`forest_floor`](#forest_floor) | 3 | Plot-level dead wood and ground vegetation surveys |
 | [`biodiversity`](#biodiversity) | 1 | Site checklists of recorded taxa (GBIF, Natura 2000) |
+| [`management`](#management) | 7 | Planning areas, planning variants (plans), drawn features, tree marks, plan locks |
+| [`field`](#field) | 1 | Field surveys uploaded from QField, merged into trees by a trigger |
 
 ## shared
 
 Sites, scenarios and forest states, taxa, campaigns, events, processes, jobs, audit
 
-[`account_events`](#sharedaccount_events) · [`attribute_provenance`](#sharedattribute_provenance) · [`audit_log`](#sharedaudit_log) · [`audit_log_environments`](#sharedaudit_log_environments) · [`audit_log_phenology_observations`](#sharedaudit_log_phenology_observations) · [`audit_log_point_clouds`](#sharedaudit_log_point_clouds) · [`audit_log_stems`](#sharedaudit_log_stems) · [`audit_log_trees`](#sharedaudit_log_trees) · [`campaigns`](#sharedcampaigns) · [`climate_pathways`](#sharedclimate_pathways) · [`climate_zones`](#sharedclimate_zones) · [`disturbance_events`](#shareddisturbance_events) · [`disturbance_events_trees`](#shareddisturbance_events_trees) · [`inclusion_rules`](#sharedinclusion_rules) · [`locations`](#sharedlocations) · [`lookup_registry`](#sharedlookup_registry) · [`management_events`](#sharedmanagement_events) · [`management_regimes`](#sharedmanagement_regimes) · [`plots`](#sharedplots) · [`process_metrics`](#sharedprocess_metrics) · [`process_parameters`](#sharedprocess_parameters) · [`process_parameters_environments`](#sharedprocess_parameters_environments) · [`process_parameters_point_clouds`](#sharedprocess_parameters_point_clouds) · [`process_parameters_stems`](#sharedprocess_parameters_stems) · [`process_parameters_trees`](#sharedprocess_parameters_trees) · [`processes`](#sharedprocesses) · [`processing_jobs`](#sharedprocessing_jobs) · [`sampling_designs`](#sharedsampling_designs) · [`scenarios`](#sharedscenarios) · [`soil_map_units`](#sharedsoil_map_units) · [`soil_types`](#sharedsoil_types) · [`strata`](#sharedstrata) · [`taxa`](#sharedtaxa) · [`team_members`](#sharedteam_members) · [`teams`](#sharedteams) · [`variant_types`](#sharedvariant_types) · [`variants`](#sharedvariants)
+[`account_events`](#sharedaccount_events) · [`attribute_provenance`](#sharedattribute_provenance) · [`audit_log`](#sharedaudit_log) · [`audit_log_environments`](#sharedaudit_log_environments) · [`audit_log_management`](#sharedaudit_log_management) · [`audit_log_phenology_observations`](#sharedaudit_log_phenology_observations) · [`audit_log_point_clouds`](#sharedaudit_log_point_clouds) · [`audit_log_stems`](#sharedaudit_log_stems) · [`audit_log_trees`](#sharedaudit_log_trees) · [`campaigns`](#sharedcampaigns) · [`climate_pathways`](#sharedclimate_pathways) · [`climate_zones`](#sharedclimate_zones) · [`disturbance_events`](#shareddisturbance_events) · [`disturbance_events_trees`](#shareddisturbance_events_trees) · [`inclusion_rules`](#sharedinclusion_rules) · [`locations`](#sharedlocations) · [`lookup_registry`](#sharedlookup_registry) · [`management_events`](#sharedmanagement_events) · [`management_events_trees`](#sharedmanagement_events_trees) · [`management_regimes`](#sharedmanagement_regimes) · [`plots`](#sharedplots) · [`process_metrics`](#sharedprocess_metrics) · [`process_parameters`](#sharedprocess_parameters) · [`process_parameters_environments`](#sharedprocess_parameters_environments) · [`process_parameters_point_clouds`](#sharedprocess_parameters_point_clouds) · [`process_parameters_stems`](#sharedprocess_parameters_stems) · [`process_parameters_trees`](#sharedprocess_parameters_trees) · [`processes`](#sharedprocesses) · [`processing_jobs`](#sharedprocessing_jobs) · [`sampling_designs`](#sharedsampling_designs) · [`scenarios`](#sharedscenarios) · [`soil_map_units`](#sharedsoil_map_units) · [`soil_types`](#sharedsoil_types) · [`strata`](#sharedstrata) · [`taxa`](#sharedtaxa) · [`team_members`](#sharedteam_members) · [`teams`](#sharedteams) · [`variant_types`](#sharedvariant_types) · [`variants`](#sharedvariants)
 
 ### shared.account_events
 
@@ -88,6 +90,20 @@ Links audit log entries to environment records
 | `environment_id` | integer |  |  | `environments.environments.environment_id` (cascade) |  |
 
 Constraints: primary key (audit_log_id, environment_id).
+
+### shared.audit_log_management
+
+Links shared.audit_log rows written by shared.audit_row_trigger() to the planning row they describe. record_key holds the primary key column(s) named in the trigger arguments, joined by "/".
+
+| Column | Type | Null | Default | References | Description |
+|---|---|---|---|---|---|
+| `audit_log_id` | bigint |  |  | `shared.audit_log.audit_log_id` (cascade) |  |
+| `table_name` | text |  |  |  |  |
+| `record_key` | text |  |  |  |  |
+| `plan_id` | integer | yes |  |  |  |
+| `area_id` | integer | yes |  |  |  |
+
+Constraints: primary key (audit_log_id).
 
 ### shared.audit_log_phenology_observations
 
@@ -160,7 +176,7 @@ Data collection campaigns (LiDAR flights, field inventories, sensor deployments)
 | `citation` | text | yes |  |  | How to cite the dataset. |
 | `doi` | character varying(255) | yes |  |  | DOI of the dataset, if published (e.g. 10.5281/zenodo.123). |
 
-Constraints: `CHECK (((access_level)::text = ANY ((ARRAY['public'::character varying, 'campus'::character varying, 'registered'::character varying, 'team'::character varying])::text[])))`; `CHECK ((((access_level)::text <> 'team'::text) OR (owner_team_id IS NOT NULL)))`; `CHECK ((btrim((licence)::text) <> ''::text))`; `CHECK (((campaign_type)::text = ANY (ARRAY['lidar_flight'::text, 'field_inventory'::text, 'sensor_deployment'::text, 'drone_survey'::text, 'manual_update'::text, 'laser_scan'::text])))`; `CHECK (((end_date IS NULL) OR (end_date >= start_date)))`; primary key (campaign_id); unique (campaign_name).
+Constraints: `CHECK (((access_level)::text = ANY (ARRAY[('public'::character varying)::text, ('campus'::character varying)::text, ('registered'::character varying)::text, ('team'::character varying)::text])))`; `CHECK ((((access_level)::text <> 'team'::text) OR (owner_team_id IS NOT NULL)))`; `CHECK ((btrim((licence)::text) <> ''::text))`; `CHECK (((campaign_type)::text = ANY (ARRAY['lidar_flight'::text, 'field_inventory'::text, 'sensor_deployment'::text, 'drone_survey'::text, 'manual_update'::text, 'laser_scan'::text])))`; `CHECK (((end_date IS NULL) OR (end_date >= start_date)))`; primary key (campaign_id); unique (campaign_name).
 
 ### shared.climate_pathways
 
@@ -243,7 +259,7 @@ Which trees a plot of this design records, by DBH range: within a fixed radius (
 | `created_by` | character varying(200) | yes |  |  |  |
 | `updated_by` | character varying(200) | yes |  |  |  |
 
-Constraints: `CHECK ((basal_area_factor_m2ha > (0)::numeric))`; `CHECK (((max_dbh_cm IS NULL) OR (max_dbh_cm > min_dbh_cm)))`; `CHECK ((min_dbh_cm >= (0)::numeric))`; `CHECK ((radius_m > (0)::numeric))`; `CHECK (((rule_type)::text = ANY ((ARRAY['fixed_radius'::character varying, 'angle_count'::character varying])::text[])))`; `CHECK (((((rule_type)::text = 'fixed_radius'::text) AND (radius_m IS NOT NULL) AND (basal_area_factor_m2ha IS NULL)) OR (((rule_type)::text = 'angle_count'::text) AND (basal_area_factor_m2ha IS NOT NULL) AND (radius_m IS NULL))))`; primary key (inclusion_rule_id).
+Constraints: `CHECK ((basal_area_factor_m2ha > (0)::numeric))`; `CHECK (((max_dbh_cm IS NULL) OR (max_dbh_cm > min_dbh_cm)))`; `CHECK ((min_dbh_cm >= (0)::numeric))`; `CHECK ((radius_m > (0)::numeric))`; `CHECK (((rule_type)::text = ANY (ARRAY[('fixed_radius'::character varying)::text, ('angle_count'::character varying)::text])))`; `CHECK (((((rule_type)::text = 'fixed_radius'::text) AND (radius_m IS NOT NULL) AND (basal_area_factor_m2ha IS NULL)) OR (((rule_type)::text = 'angle_count'::text) AND (basal_area_factor_m2ha IS NOT NULL) AND (radius_m IS NULL))))`; primary key (inclusion_rule_id).
 
 ### shared.locations
 
@@ -312,6 +328,20 @@ Forest management activities (thinning, planting, harvesting, etc.)
 
 Constraints: `CHECK ((affected_area_m2 > (0)::numeric))`; `CHECK (((end_date IS NULL) OR (end_date >= event_date)))`; `CHECK (((event_type)::text = ANY (ARRAY[('thinning'::character varying)::text, ('planting'::character varying)::text, ('harvesting'::character varying)::text, ('pruning'::character varying)::text, ('fertilization'::character varying)::text, ('prescribed_burn'::character varying)::text, ('salvage_logging'::character varying)::text, ('site_preparation'::character varying)::text, ('other'::character varying)::text])))`; primary key (management_event_id).
 
+### shared.management_events_trees
+
+Links management events to the individual trees they affected.
+
+| Column | Type | Null | Default | References | Description |
+|---|---|---|---|---|---|
+| `management_event_id` | integer |  |  | `shared.management_events.management_event_id` (cascade) |  |
+| `tree_id` | integer |  |  | `trees.trees.tree_id` (cascade) |  |
+| `harvest_cause` | character varying(50) | yes |  |  | Why the tree was removed: planned (regular management), windthrow, biotic, skid_road. NULL for events that do not remove the tree. |
+| `plan_id` | integer | yes |  | `management.plans.plan_id` (set null) | The plan the removal was planned in, if any. |
+| `notes` | text | yes |  |  |  |
+
+Constraints: `CHECK (((harvest_cause)::text = ANY ((ARRAY['planned'::character varying, 'windthrow'::character varying, 'biotic'::character varying, 'skid_road'::character varying])::text[])))`; primary key (management_event_id, tree_id).
+
 ### shared.management_regimes
 
 Management axis of a scenario. Small integer id + snake_case name, so Unreal can sort on the number and label with the text. Regime 0 (none) marks scenarios that hold acquired data only, never trees.
@@ -350,7 +380,7 @@ Sub-plot divisions within locations for detailed research grids
 | `sampling_weight` | numeric(12,6) |  | `1` |  | Sampling weight of this unit for the estimator (Open Foris Arena's weight); 1 = equal weight. Not part of the expansion factor. |
 | `area_source` | character varying(20) | yes |  |  | Where area_m2 comes from: surveyed (measured boundary) \| nominal (protocol size) \| convex_hull (hull of the stem positions, as silva-connector derives stand area). |
 
-Constraints: `CHECK ((area_m2 > (0)::numeric))`; `CHECK (((area_source)::text = ANY ((ARRAY['surveyed'::character varying, 'nominal'::character varying, 'convex_hull'::character varying])::text[])))`; `CHECK (((parent_plot_id IS NULL) OR (parent_plot_id <> plot_id)))`; `CHECK ((sampling_weight > (0)::numeric))`; primary key (plot_id); unique (location_id, plot_name).
+Constraints: `CHECK ((area_m2 > (0)::numeric))`; `CHECK (((area_source)::text = ANY (ARRAY[('surveyed'::character varying)::text, ('nominal'::character varying)::text, ('convex_hull'::character varying)::text])))`; `CHECK (((parent_plot_id IS NULL) OR (parent_plot_id <> plot_id)))`; `CHECK ((sampling_weight > (0)::numeric))`; primary key (plot_id); unique (location_id, plot_name).
 
 ### shared.process_metrics
 
@@ -493,7 +523,7 @@ One inventory protocol: how plots were chosen (strategy), which field manual and
 | `created_by` | character varying(200) | yes |  |  |  |
 | `updated_by` | character varying(200) | yes |  |  |  |
 
-Constraints: `CHECK ((dbh_measuring_height_m > (0)::numeric))`; `CHECK ((min_dbh_cm >= (0)::numeric))`; `CHECK ((reporting_area_ha > (0)::numeric))`; `CHECK (((strategy)::text = ANY ((ARRAY['census'::character varying, 'simple_random'::character varying, 'systematic'::character varying, 'stratified_random'::character varying, 'stratified_systematic'::character varying, 'two_phase'::character varying])::text[])))`; primary key (sampling_design_id); unique (design_name).
+Constraints: `CHECK ((dbh_measuring_height_m > (0)::numeric))`; `CHECK ((min_dbh_cm >= (0)::numeric))`; `CHECK ((reporting_area_ha > (0)::numeric))`; `CHECK (((strategy)::text = ANY (ARRAY[('census'::character varying)::text, ('simple_random'::character varying)::text, ('systematic'::character varying)::text, ('stratified_random'::character varying)::text, ('stratified_systematic'::character varying)::text, ('two_phase'::character varying)::text])))`; primary key (sampling_design_id); unique (design_name).
 
 ### shared.scenarios
 
@@ -604,7 +634,7 @@ Taxa: tree species and any other organism the twin records (species, genus, fami
 | `family` | character varying(60) | yes |  |  | Family (GBIF backbone). |
 | `genus` | character varying(60) | yes |  |  | Genus (GBIF backbone). |
 
-Constraints: `CHECK (((growth_rate)::text = ANY (ARRAY[('very_slow'::character varying)::text, ('slow'::character varying)::text, ('moderate'::character varying)::text, ('fast'::character varying)::text, ('very_fast'::character varying)::text])))`; `CHECK (((leaf_type)::text = ANY ((ARRAY['needleleaf'::character varying, 'broadleaf'::character varying])::text[])))`; `CHECK (((shade_tolerance)::text = ANY (ARRAY[('very_low'::character varying)::text, ('low'::character varying)::text, ('moderate'::character varying)::text, ('high'::character varying)::text, ('very_high'::character varying)::text])))`; primary key (taxon_id); unique (scientific_name).
+Constraints: `CHECK (((growth_rate)::text = ANY (ARRAY[('very_slow'::character varying)::text, ('slow'::character varying)::text, ('moderate'::character varying)::text, ('fast'::character varying)::text, ('very_fast'::character varying)::text])))`; `CHECK (((leaf_type)::text = ANY (ARRAY[('needleleaf'::character varying)::text, ('broadleaf'::character varying)::text])))`; `CHECK (((shade_tolerance)::text = ANY (ARRAY[('very_low'::character varying)::text, ('low'::character varying)::text, ('moderate'::character varying)::text, ('high'::character varying)::text, ('very_high'::character varying)::text])))`; primary key (taxon_id); unique (scientific_name).
 
 ### shared.team_members
 
@@ -646,7 +676,7 @@ Types of data variants (original, processed, simulated, etc.)
 | `variant_type_name` | character varying(100) |  |  |  |  |
 | `description` | text | yes |  |  |  |
 
-Constraints: `CHECK (((variant_type_name)::text = ANY (ARRAY[('original'::character varying)::text, ('processed'::character varying)::text, ('manual'::character varying)::text, ('simulated_growth'::character varying)::text, ('user_input'::character varying)::text, ('sensor_derived'::character varying)::text, ('model_output'::character varying)::text, ('repeat_measurement'::character varying)::text])))`; primary key (variant_type_id); unique (variant_type_name).
+Constraints: `CHECK (((variant_type_name)::text = ANY ((ARRAY['original'::character varying, 'processed'::character varying, 'manual'::character varying, 'simulated_growth'::character varying, 'user_input'::character varying, 'sensor_derived'::character varying, 'model_output'::character varying, 'repeat_measurement'::character varying, 'post_harvest'::character varying])::text[])))`; primary key (variant_type_id); unique (variant_type_name).
 
 ### shared.variants
 
@@ -672,7 +702,7 @@ Constraints: `CHECK (((simulation_year >= 1900) AND (simulation_year <= 2300)))`
 
 Trees per forest state, stems, observations, SILVA output, tree structure, morphology lookups
 
-[`axis_structures`](#treesaxis_structures) · [`bark_characteristics`](#treesbark_characteristics) · [`branch_elongation_habits`](#treesbranch_elongation_habits) · [`branching_patterns`](#treesbranching_patterns) · [`crown_architectures`](#treescrown_architectures) · [`crown_classes`](#treescrown_classes) · [`crown_foliage_profiles`](#treescrown_foliage_profiles) · [`crown_shapes`](#treescrown_shapes) · [`damage_agents`](#treesdamage_agents) · [`data_source_types`](#treesdata_source_types) · [`entity_matches`](#treesentity_matches) · [`geometric_crown_solids`](#treesgeometric_crown_solids) · [`growth_forms`](#treesgrowth_forms) · [`growth_orientations`](#treesgrowth_orientations) · [`growth_simulations`](#treesgrowth_simulations) · [`microhabitat_source_codes`](#treesmicrohabitat_source_codes) · [`microhabitat_types`](#treesmicrohabitat_types) · [`microhabitats`](#treesmicrohabitats) · [`observations`](#treesobservations) · [`phanerophyte_height_classes`](#treesphanerophyte_height_classes) · [`phenology_observations`](#treesphenology_observations) · [`qsm_cylinders`](#treesqsm_cylinders) · [`qsms`](#treesqsms) · [`root_system_types`](#treesroot_system_types) · [`roots`](#treesroots) · [`shoot_elongation_types`](#treesshoot_elongation_types) · [`simulation_runs`](#treessimulation_runs) · [`stems`](#treesstems) · [`straightness_types`](#treesstraightness_types) · [`taper_types`](#treestaper_types) · [`tree_graph_edges`](#treestree_graph_edges) · [`tree_part_types`](#treestree_part_types) · [`tree_status`](#treestree_status) · [`trees`](#treestrees)
+[`axis_structures`](#treesaxis_structures) · [`bark_characteristics`](#treesbark_characteristics) · [`branch_elongation_habits`](#treesbranch_elongation_habits) · [`branching_patterns`](#treesbranching_patterns) · [`crown_architectures`](#treescrown_architectures) · [`crown_classes`](#treescrown_classes) · [`crown_foliage_profiles`](#treescrown_foliage_profiles) · [`crown_shapes`](#treescrown_shapes) · [`damage_agents`](#treesdamage_agents) · [`data_source_types`](#treesdata_source_types) · [`entity_matches`](#treesentity_matches) · [`geometric_crown_solids`](#treesgeometric_crown_solids) · [`growth_forms`](#treesgrowth_forms) · [`growth_orientations`](#treesgrowth_orientations) · [`growth_simulations`](#treesgrowth_simulations) · [`microhabitat_source_codes`](#treesmicrohabitat_source_codes) · [`microhabitat_types`](#treesmicrohabitat_types) · [`microhabitats`](#treesmicrohabitats) · [`observations`](#treesobservations) · [`phanerophyte_height_classes`](#treesphanerophyte_height_classes) · [`phenology_observations`](#treesphenology_observations) · [`qsm_cylinders`](#treesqsm_cylinders) · [`qsms`](#treesqsms) · [`root_system_types`](#treesroot_system_types) · [`roots`](#treesroots) · [`shoot_elongation_types`](#treesshoot_elongation_types) · [`simulation_runs`](#treessimulation_runs) · [`stems`](#treesstems) · [`straightness_types`](#treesstraightness_types) · [`taper_types`](#treestaper_types) · [`tree_changes`](#treestree_changes) · [`tree_graph_edges`](#treestree_graph_edges) · [`tree_part_types`](#treestree_part_types) · [`tree_status`](#treestree_status) · [`trees`](#treestrees)
 
 ### trees.axis_structures
 
@@ -824,7 +854,7 @@ Re-identification decisions: which physical tree (tree_entity_id) an observation
 | `created_at` | timestamp with time zone | yes | `now()` |  |  |
 | `created_by` | character varying(200) | yes |  |  |  |
 
-Constraints: `CHECK ((((decision)::text = 'ambiguous'::text) OR (tree_entity_id IS NOT NULL)))`; `CHECK (((decision)::text = ANY ((ARRAY['matched'::character varying, 'new'::character varying, 'ambiguous'::character varying])::text[])))`; `CHECK (((score >= (0)::numeric) AND (score <= (1)::numeric)))`; `CHECK ((supersedes_entity_match_id <> entity_match_id))`; primary key (entity_match_id); unique (entity_match_id, observation_id).
+Constraints: `CHECK ((((decision)::text = 'ambiguous'::text) OR (tree_entity_id IS NOT NULL)))`; `CHECK (((decision)::text = ANY (ARRAY[('matched'::character varying)::text, ('new'::character varying)::text, ('ambiguous'::character varying)::text])))`; `CHECK (((score >= (0)::numeric) AND (score <= (1)::numeric)))`; `CHECK ((supersedes_entity_match_id <> entity_match_id))`; primary key (entity_match_id); unique (entity_match_id, observation_id).
 
 ### trees.geometric_crown_solids
 
@@ -1195,6 +1225,34 @@ Stem taper form classifications
 
 Constraints: `CHECK (((typical_taper_ratio_max >= (0)::numeric) AND (typical_taper_ratio_max <= (1)::numeric)))`; `CHECK (((typical_taper_ratio_min >= (0)::numeric) AND (typical_taper_ratio_min <= (1)::numeric)))`; `CHECK ((typical_taper_ratio_min <= typical_taper_ratio_max))`; primary key (taper_type_id); unique (taper_type_name).
 
+### trees.tree_changes
+
+Changes to a tree between two inventories (harvest, corrections), one row per tree and attribute. Measured rows stay untouched; trees.v_trees_current lays the changes in force (active, conflict) over the newest measurement.
+
+| Column | Type | Null | Default | References | Description |
+|---|---|---|---|---|---|
+| `change_id` | bigint |  | serial |  |  |
+| `tree_entity_id` | uuid |  |  |  |  |
+| `location_id` | integer |  |  | `shared.locations.location_id` (cascade) |  |
+| `base_tree_id` | integer | yes |  | `trees.trees.tree_id` (set null) |  |
+| `attribute` | text |  |  |  |  |
+| `old_value` | jsonb | yes |  |  | The value the author saw. Written only if the tree still showed it (optimistic check). |
+| `new_value` | jsonb |  |  |  |  |
+| `kind` | text |  |  |  |  |
+| `source` | text |  | `'app'::text` |  |  |
+| `event_date` | date |  |  |  |  |
+| `plan_id` | integer | yes |  | `management.plans.plan_id` (set null) |  |
+| `management_event_id` | integer | yes |  | `shared.management_events.management_event_id` (set null) |  |
+| `state` | text |  | `'active'::text` |  |  |
+| `state_note` | text | yes |  |  |  |
+| `survey_uuid` | uuid | yes |  |  |  |
+| `created_at` | timestamp with time zone |  | `now()` |  |  |
+| `created_by` | character varying(200) | yes |  |  |  |
+| `resolved_at` | timestamp with time zone | yes |  |  |  |
+| `resolved_by` | character varying(200) | yes |  |  |  |
+
+Constraints: `CHECK ((attribute = ANY (ARRAY['species_id'::text, 'dbh_cm'::text, 'height_m'::text, 'tree_status_id'::text, 'quality_rvr'::text, 'position'::text])))`; `CHECK ((kind = ANY (ARRAY['correction'::text, 'harvest'::text])))`; `CHECK (((kind <> 'harvest'::text) OR (attribute = 'tree_status_id'::text)))`; `CHECK ((new_value <> 'null'::jsonb))`; `CHECK ((source = ANY (ARRAY['app'::text, 'qfield'::text])))`; `CHECK ((state = ANY (ARRAY['active'::text, 'conflict'::text, 'confirmed'::text, 'superseded'::text, 'replaced'::text, 'rejected'::text])))`; primary key (change_id).
+
 ### trees.tree_graph_edges
 
 QSM topology edges whose type deviates from the trees.qsmcylinders parent-chain default ('observed'); see this migration's header for the observed/synthetic/derived distinction
@@ -1303,8 +1361,10 @@ Tree measurement and simulation records with spatial positions
 | `sensor_ref` | character varying(100) | yes |  |  | Source-agnostic reference identifying the sensor cluster installed on this tree. Matches the prefix of sensor.sensors.serial_number, so all of a tree's sensors resolve from it. For the current Ecosense data this value is the external provider's name prefix (e.g. Beech_Mixed_8), but the column carries no provider semantics. NULL for non-instrumented trees. |
 | `source_tree_id` | text | yes |  |  | The producer's own identifier of this tree (e.g. Pathfinder tree_id, a 3Dtrees.earth instance id). Unique per campaign and variant, so re-importing or re-pushing the same inventory is idempotent. Requires campaign_id. |
 | `source_attributes` | jsonb | yes |  |  | Protocol-specific codes without a column of their own, as a JSON object keyed by the source's column names (e.g. {"canopy_layer": "1", "rs_visibility": "2", "species_raw": "Larix_europaea"}). The protocol is the plot's sampling design. A code becomes a column once a second source shares it. |
+| `quality_rvr` | character(1) | yes |  |  | Roundwood grade after the RVR sorting (A, B, C, D). A new version of a tree inherits it when left empty. |
+| `crown_poly` | geometry(MultiPolygon,25832) | yes |  |  | Crown outline for the map, possibly in several parts, in EPSG:25832. crown_boundary is the single polygon in WGS84. |
 
-Constraints: `CHECK (((age_years >= 0) AND (age_years <= 5000)))`; `CHECK ((biomass_kg >= (0)::numeric))`; `CHECK ((carbon_content_kg >= (0)::numeric))`; `CHECK ((crown_base_height_m >= (0)::numeric))`; `CHECK (((crown_base_height_m IS NULL) OR (crown_base_height_m <= height_m)))`; `CHECK (((crown_transparency_percent >= (0)::numeric) AND (crown_transparency_percent <= (100)::numeric)))`; `CHECK (((crown_width_m >= (0)::numeric) AND (crown_width_m <= (100)::numeric)))`; `CHECK (((defoliation_percent >= (0)::numeric) AND (defoliation_percent <= (100)::numeric)))`; `CHECK (((discolouration_percent >= (0)::numeric) AND (discolouration_percent <= (100)::numeric)))`; `CHECK (((health_score >= (0)::numeric) AND (health_score <= (1)::numeric)))`; `CHECK (((height_confidence >= (0)::numeric) AND (height_confidence <= (1)::numeric)))`; `CHECK (((height_m > (0)::numeric) AND (height_m <= (200)::numeric)))`; `CHECK (((lean_angle_deg >= (0)::numeric) AND (lean_angle_deg <= (90)::numeric)))`; `CHECK (((lean_direction_azimuth >= 0) AND (lean_direction_azimuth < 360)))`; `CHECK (((position_confidence >= (0)::numeric) AND (position_confidence <= (1)::numeric)))`; `CHECK (((source_attributes IS NULL) OR (jsonb_typeof(source_attributes) = 'object'::text)))`; `CHECK (((source_tree_id IS NULL) OR (campaign_id IS NOT NULL)))`; `CHECK (((species_confidence >= (0)::numeric) AND (species_confidence <= (1)::numeric)))`; `CHECK ((volume_m3 >= (0)::numeric))`; primary key (tree_id).
+Constraints: `CHECK (((age_years >= 0) AND (age_years <= 5000)))`; `CHECK ((biomass_kg >= (0)::numeric))`; `CHECK ((carbon_content_kg >= (0)::numeric))`; `CHECK ((crown_base_height_m >= (0)::numeric))`; `CHECK (((crown_base_height_m IS NULL) OR (crown_base_height_m <= height_m)))`; `CHECK (((crown_transparency_percent >= (0)::numeric) AND (crown_transparency_percent <= (100)::numeric)))`; `CHECK (((crown_width_m >= (0)::numeric) AND (crown_width_m <= (100)::numeric)))`; `CHECK (((defoliation_percent >= (0)::numeric) AND (defoliation_percent <= (100)::numeric)))`; `CHECK (((discolouration_percent >= (0)::numeric) AND (discolouration_percent <= (100)::numeric)))`; `CHECK (((health_score >= (0)::numeric) AND (health_score <= (1)::numeric)))`; `CHECK (((height_confidence >= (0)::numeric) AND (height_confidence <= (1)::numeric)))`; `CHECK (((height_m > (0)::numeric) AND (height_m <= (200)::numeric)))`; `CHECK (((lean_angle_deg >= (0)::numeric) AND (lean_angle_deg <= (90)::numeric)))`; `CHECK (((lean_direction_azimuth >= 0) AND (lean_direction_azimuth < 360)))`; `CHECK (((position_confidence >= (0)::numeric) AND (position_confidence <= (1)::numeric)))`; `CHECK ((quality_rvr = ANY (ARRAY['A'::bpchar, 'B'::bpchar, 'C'::bpchar, 'D'::bpchar])))`; `CHECK (((source_attributes IS NULL) OR (jsonb_typeof(source_attributes) = 'object'::text)))`; `CHECK (((source_tree_id IS NULL) OR (campaign_id IS NOT NULL)))`; `CHECK (((species_confidence >= (0)::numeric) AND (species_confidence <= (1)::numeric)))`; `CHECK ((volume_m3 >= (0)::numeric))`; primary key (tree_id).
 
 ## sensor
 
@@ -1536,7 +1596,22 @@ Constraints: primary key (scanner_id); unique (serial_number).
 
 Images
 
-[`images`](#imageryimages)
+[`deadwood_polygons`](#imagerydeadwood_polygons) · [`images`](#imageryimages) · [`ortho_analyses`](#imageryortho_analyses) · [`orthophotos`](#imageryorthophotos)
+
+### imagery.deadwood_polygons
+
+Dead wood segmented from an orthophoto. Remote sensing output; pieces measured on the ground are in forest_floor.deadwood.
+
+| Column | Type | Null | Default | References | Description |
+|---|---|---|---|---|---|
+| `deadwood_polygon_id` | bigint |  | serial |  |  |
+| `ortho_analysis_id` | integer |  |  | `imagery.ortho_analyses.ortho_analysis_id` (cascade) |  |
+| `geom` | geometry(MultiPolygon,4326) |  |  |  | Polygon in WGS84 (EPSG:4326) |
+| `confidence` | real | yes |  |  | Confidence reported by the model |
+| `area_m2` | double precision | yes |  |  | Area in square meters, computed on import |
+| `source_attributes` | jsonb | yes |  |  | Remaining attributes of the imported file |
+
+Constraints: primary key (deadwood_polygon_id).
 
 ### imagery.images
 
@@ -1566,6 +1641,57 @@ Aerial and ground-based imagery with spatial metadata and camera parameters
 | `updated_by` | character varying(200) | yes |  |  |  |
 
 Constraints: `CHECK (((file_format)::text = ANY (ARRAY[('jpg'::character varying)::text, ('png'::character varying)::text, ('tiff'::character varying)::text, ('raw'::character varying)::text, ('geotiff'::character varying)::text])))`; `CHECK ((ground_sample_distance_cm > (0)::numeric))`; `CHECK (((heading_deg >= (0)::numeric) AND (heading_deg < (360)::numeric)))`; `CHECK (((pitch_deg >= ('-90'::integer)::numeric) AND (pitch_deg <= (90)::numeric)))`; `CHECK (((roll_deg >= ('-180'::integer)::numeric) AND (roll_deg <= (180)::numeric)))`; primary key (image_id).
+
+### imagery.ortho_analyses
+
+One analysis run on an orthophoto, e.g. dead wood segmentation from deadtrees.earth
+
+| Column | Type | Null | Default | References | Description |
+|---|---|---|---|---|---|
+| `ortho_analysis_id` | integer |  | serial |  |  |
+| `orthophoto_id` | integer |  |  | `imagery.orthophotos.orthophoto_id` (cascade) |  |
+| `analysis_type` | text |  | `'deadwood'::text` |  | Kind of analysis |
+| `source` | text |  | `'deadtrees.earth'::text` |  | Who produced the result |
+| `model` | text | yes |  |  | Model or method used |
+| `run_date` | date | yes |  |  | Date of the analysis run |
+| `source_file` | text | yes |  |  | File the result was imported from |
+| `source_crs` | text | yes |  |  | Coordinate reference system of the imported file |
+| `n_features` | integer | yes |  |  | Number of polygons imported |
+| `area_ha` | numeric(12,4) | yes |  |  | Total polygon area in hectares |
+| `coverage_pct` | numeric(5,2) | yes |  |  | Share of the polygon area inside the orthophoto bbox. Below 100 the file may not belong to this image. |
+| `is_active` | boolean |  | `true` |  | Whether the analysis is offered in the app |
+| `notes` | text | yes |  |  |  |
+| `created_at` | timestamp with time zone |  | `now()` |  |  |
+| `updated_at` | timestamp with time zone |  | `now()` |  |  |
+| `created_by` | text | yes |  |  |  |
+| `updated_by` | text | yes |  |  |  |
+
+Constraints: `CHECK ((analysis_type = 'deadwood'::text))`; `CHECK (((coverage_pct >= (0)::numeric) AND (coverage_pct <= (100)::numeric)))`; primary key (ortho_analysis_id).
+
+### imagery.orthophotos
+
+Drone orthophotos selectable as a map layer. Catalog only: the rasters are Cloud Optimized GeoTIFFs served by TiTiler.
+
+| Column | Type | Null | Default | References | Description |
+|---|---|---|---|---|---|
+| `orthophoto_id` | integer |  | serial |  |  |
+| `location_id` | integer | yes |  | `shared.locations.location_id` (set null) |  |
+| `campaign_id` | integer | yes |  | `shared.campaigns.campaign_id` | Campaign the flight belongs to; decides who may read it, as on imagery.images |
+| `flight_date` | date | yes |  |  | Date of the flight |
+| `camera_model` | text | yes |  |  | Camera or sensor used |
+| `ground_sample_distance_cm` | numeric(6,2) | yes |  |  | Ground sample distance in centimeters per pixel |
+| `tile_url` | text |  |  |  | XYZ tile template with {z}/{x}/{y}; the browser requests tiles from this address directly |
+| `min_zoom` | integer |  | `10` |  | Lowest zoom level the layer is shown at |
+| `max_native_zoom` | integer |  | `22` |  | Highest zoom level the COG resolves; above it tiles are scaled up |
+| `attribution` | text | yes |  |  | Attribution shown on the map |
+| `is_active` | boolean |  | `true` |  | Whether the flight is offered in the app |
+| `bbox` | geometry(Polygon,4326) | yes |  |  | Extent of the image in WGS84 (EPSG:4326) |
+| `created_at` | timestamp with time zone |  | `now()` |  |  |
+| `updated_at` | timestamp with time zone |  | `now()` |  |  |
+| `created_by` | text | yes |  |  |  |
+| `updated_by` | text | yes |  |  |  |
+
+Constraints: primary key (orthophoto_id).
 
 ## forest_floor
 
@@ -1651,7 +1777,7 @@ Regeneration tallies: live and dead counts per species and size class on a surve
 | `updated_by` | character varying(200) | yes |  |  |  |
 | `survey_area_m2` | numeric(10,2) | yes |  |  | Area the tally was counted on, in m2 (e.g. Pathfinder saplings: 100 m2 within the 0.25 ha plot). NULL = the whole plot's resolved area. Not a plot of its own: a plot with its own area would count as a tree sample unit. |
 
-Constraints: `CHECK ((dead_count >= 0))`; `CHECK ((live_count >= 0))`; `CHECK ((mean_height_m >= (0)::numeric))`; `CHECK (((size_class)::text = ANY ((ARRAY['seedling'::character varying, 'sapling'::character varying])::text[])))`; `CHECK (((source_attributes IS NULL) OR (jsonb_typeof(source_attributes) = 'object'::text)))`; `CHECK (((source_regeneration_id IS NULL) OR (campaign_id IS NOT NULL)))`; `CHECK ((survey_area_m2 > (0)::numeric))`; primary key (regeneration_id).
+Constraints: `CHECK ((dead_count >= 0))`; `CHECK ((live_count >= 0))`; `CHECK ((mean_height_m >= (0)::numeric))`; `CHECK (((size_class)::text = ANY (ARRAY[('seedling'::character varying)::text, ('sapling'::character varying)::text])))`; `CHECK (((source_attributes IS NULL) OR (jsonb_typeof(source_attributes) = 'object'::text)))`; `CHECK (((source_regeneration_id IS NULL) OR (campaign_id IS NOT NULL)))`; `CHECK ((survey_area_m2 > (0)::numeric))`; primary key (regeneration_id).
 
 ## biodiversity
 
@@ -1689,6 +1815,167 @@ Taxa recorded at or near a site, aggregated from an external source (GBIF occurr
 
 Constraints: `CHECK (((first_year IS NULL) OR (last_year IS NULL) OR (first_year <= last_year)))`; `CHECK ((radius_m > 0))`; `CHECK ((record_count >= 0))`; `CHECK (((source)::text = ANY ((ARRAY['gbif'::character varying, 'natura2000'::character varying])::text[])))`; primary key (site_checklist_id); unique (location_id, radius_m, source, scientific_name).
 
+## management
+
+Planning areas, planning variants (plans), drawn features, tree marks, plan locks
+
+[`areas`](#managementareas) · [`feature_types`](#managementfeature_types) · [`features`](#managementfeatures) · [`plan_locks`](#managementplan_locks) · [`plans`](#managementplans) · [`thinning_parameters`](#managementthinning_parameters) · [`tree_marks`](#managementtree_marks)
+
+### management.areas
+
+Management area: a reference polygon drawn by a user, on one site.
+
+| Column | Type | Null | Default | References | Description |
+|---|---|---|---|---|---|
+| `area_id` | integer |  | identity |  |  |
+| `location_id` | integer |  |  | `shared.locations.location_id` |  |
+| `geom` | geometry(Polygon,4326) |  |  |  |  |
+| `description` | text | yes |  |  |  |
+| `created_at` | timestamp with time zone |  | `now()` |  |  |
+| `updated_at` | timestamp with time zone | yes |  |  |  |
+| `created_by` | character varying(200) | yes |  |  |  |
+
+Constraints: primary key (area_id).
+
+### management.feature_types
+
+Kinds of features drawn in a plan. Fixed ids, read by the Shiny app.
+
+| Column | Type | Null | Default | References | Description |
+|---|---|---|---|---|---|
+| `feature_type_id` | smallint |  |  |  |  |
+| `feature_type_name` | character varying(100) |  |  |  |  |
+| `description` | text | yes |  |  |  |
+
+Constraints: primary key (feature_type_id); unique (feature_type_name).
+
+### management.features
+
+Areas and lines drawn in a plan: skid roads, windthrow/biotic damage polygons, crop-tree buffers.
+
+| Column | Type | Null | Default | References | Description |
+|---|---|---|---|---|---|
+| `feature_id` | integer |  | identity |  |  |
+| `plan_id` | integer |  |  | `management.plans.plan_id` (cascade) |  |
+| `feature_type_id` | smallint |  |  | `management.feature_types.feature_type_id` |  |
+| `skid_width_m` | double precision | yes |  |  |  |
+| `skid_distance_m` | double precision | yes |  |  |  |
+| `geom` | geometry(Geometry,4326) |  |  |  |  |
+| `description` | text | yes |  |  |  |
+| `created_at` | timestamp with time zone |  | `now()` |  |  |
+| `created_by` | character varying(200) | yes |  |  |  |
+
+Constraints: primary key (feature_id).
+
+### management.plan_locks
+
+Check-out lock per plan, held by the editing session. Taken, refreshed and released through management.plan_lock_acquire/_heartbeat/_release.
+
+| Column | Type | Null | Default | References | Description |
+|---|---|---|---|---|---|
+| `plan_id` | integer |  |  | `management.plans.plan_id` (cascade) |  |
+| `locked_by` | character varying(200) |  |  |  | auth.uid() of the holder; for a caller without a user token, the name it passed. |
+| `session_id` | text |  |  |  |  |
+| `locked_at` | timestamp with time zone |  | `now()` |  |  |
+| `heartbeat_at` | timestamp with time zone |  | `now()` |  |  |
+
+Constraints: primary key (plan_id).
+
+### management.plans
+
+Planning variant ("plan") of a management area.
+
+| Column | Type | Null | Default | References | Description |
+|---|---|---|---|---|---|
+| `plan_id` | integer |  | identity |  |  |
+| `area_id` | integer |  |  | `management.areas.area_id` (cascade) |  |
+| `base_variant_id` | integer |  |  | `shared.variants.variant_id` | shared.variants row whose trees the plan was made on. Same site as the area. |
+| `scenario_id` | integer | yes |  | `shared.scenarios.scenario_id` | Optional shared.scenarios row the plan works towards (e.g. crop_tree_thinning). Same site as the area. |
+| `description` | text | yes |  |  |  |
+| `state` | character varying(20) |  | `'open'::character varying` |  | open: being planned, marks show in v_thinning_open. applied: management.apply_plan recorded the harvest; only apply_plan sets it. Several applied plans of one area are allowed. |
+| `is_published` | boolean |  | `false` |  | An open plan shown to everyone (e.g. in Unreal). Unpublished open plans are drafts, visible to contributors only. |
+| `post_harvest_variant_id` | integer | yes |  | `shared.variants.variant_id` (set null) | shared.variants row apply_plan wrote: the base variant's trees without the harvested ones (start state of a per-plan SILVA run). |
+| `created_at` | timestamp with time zone |  | `now()` |  |  |
+| `updated_at` | timestamp with time zone | yes |  |  |  |
+| `created_by` | character varying(200) | yes |  |  |  |
+
+Constraints: `CHECK (((state)::text = ANY ((ARRAY['open'::character varying, 'applied'::character varying])::text[])))`; primary key (plan_id).
+
+### management.thinning_parameters
+
+Parameters of the thinning run per plan (target diameter per species, upper storey, Hegyi factor, quality classes), so a saved thinning can be reopened with the values it was computed with.
+
+| Column | Type | Null | Default | References | Description |
+|---|---|---|---|---|---|
+| `plan_id` | integer |  |  | `management.plans.plan_id` (cascade) |  |
+| `params` | jsonb |  |  |  |  |
+| `created_at` | timestamp with time zone |  | `now()` |  |  |
+| `created_by` | character varying(200) | yes |  |  |  |
+
+Constraints: primary key (plan_id).
+
+### management.tree_marks
+
+Crop trees and removal marks per plan. A mark never changes the tree; it takes effect when the harvest is recorded.
+
+| Column | Type | Null | Default | References | Description |
+|---|---|---|---|---|---|
+| `plan_id` | integer |  |  | `management.plans.plan_id` (cascade) |  |
+| `tree_entity_id` | uuid |  |  |  | trees.trees.tree_entity_id: the tree across all its versions. Must exist in the plan's base variant. |
+| `role` | text |  |  |  |  |
+| `crop_tree_entity_id` | uuid | yes |  |  |  |
+| `quality_rvr` | character(1) | yes |  |  |  |
+| `dbh_cm` | double precision | yes |  |  |  |
+| `df24_group` | text | yes |  |  |  |
+| `target_dbh_cm` | double precision | yes |  |  |  |
+| `spacing_radius_m` | double precision | yes |  |  |  |
+| `hegyi_index` | double precision | yes |  |  |  |
+| `hegyi_share` | double precision | yes |  |  |  |
+| `created_at` | timestamp with time zone |  | `now()` |  |  |
+| `created_by` | character varying(200) | yes |  |  |  |
+
+Constraints: `CHECK ((role = ANY (ARRAY['crop_tree'::text, 'removal'::text])))`; primary key (plan_id, tree_entity_id).
+
+## field
+
+Field surveys uploaded from QField, merged into trees by a trigger
+
+[`tree_surveys`](#fieldtree_surveys)
+
+### field.tree_surveys
+
+Tree surveys from QField, insert-only. A trigger merges each row three-way (seen base_*, current DB state, surveyed value) and records the outcome in state/message/result_tree_id.
+
+| Column | Type | Null | Default | References | Description |
+|---|---|---|---|---|---|
+| `survey_uuid` | uuid |  | `gen_random_uuid()` |  |  |
+| `mode` | text |  | `'measurement'::text` |  |  |
+| `tree_entity_id` | uuid | yes |  |  |  |
+| `campaign_id` | integer | yes |  |  |  |
+| `base_tree_id` | integer | yes |  |  |  |
+| `base_species_id` | integer | yes |  |  |  |
+| `base_dbh_cm` | numeric(6,2) | yes |  |  |  |
+| `base_height_m` | numeric(6,2) | yes |  |  |  |
+| `base_tree_status_id` | integer | yes |  |  |  |
+| `base_quality_rvr` | character(1) | yes |  |  |  |
+| `base_position` | geometry(Point,4326) | yes |  |  |  |
+| `species_id` | integer | yes |  |  |  |
+| `dbh_cm` | numeric(6,2) | yes |  |  |  |
+| `height_m` | numeric(6,2) | yes |  |  |  |
+| `tree_status_id` | integer | yes |  |  |  |
+| `quality_rvr` | character(1) | yes |  |  |  |
+| `position` | geometry(Point,4326) | yes |  |  |  |
+| `field_notes` | text | yes |  |  |  |
+| `surveyed_at` | timestamp with time zone |  | `now()` |  |  |
+| `surveyed_by` | character varying(200) | yes |  |  |  |
+| `device` | text | yes |  |  |  |
+| `state` | text | yes |  |  |  |
+| `message` | text | yes |  |  |  |
+| `result_tree_id` | integer | yes |  |  |  |
+| `processed_at` | timestamp with time zone | yes |  |  |  |
+
+Constraints: primary key (survey_uuid).
+
 ## Views
 
 ### Views in the domain schemas
@@ -1697,13 +1984,25 @@ Constraints: `CHECK (((first_year IS NULL) OR (last_year IS NULL) OR (first_year
 |---|---|
 | `environments.active_environments` | Currently active environment variants with location and scenario context |
 | `environments.location_environment_summary` | Summary statistics of environmental conditions by location |
+| `field.v_trees_current` | Trees for QField, harvested ones included and marked (is_harvested). The attribute columns are the base_* values of a survey. |
+| `imagery.v_deadwood` | Dead wood polygons of active analyses, with their orthophoto. |
+| `imagery.v_ortho_analyses` | Active analyses per orthophoto, newest first. |
+| `imagery.v_orthophotos` | Active orthophotos for the map, newest first, with the site name and the bbox as four numbers. |
+| `management.v_plan_locks` | Current plan locks; is_stale = heartbeat older than 10 minutes, so the lock can be taken over. |
+| `management.v_thinning_open` | Marks of plans not yet applied, with the position of each tree in the plan's base variant. Harvested trees drop out. |
 | `point_clouds.processing_lineage` | Recursive view showing point cloud processing lineage and depth |
 | `sensor.active_sensors_status` | Active sensors with their latest reading information |
 | `sensor.sensor_tree_view` | View showing relationships between sensors and trees with detailed information |
 | `shared.plot_inclusion` | Every plot with its resolved sampling design and inclusion area (its own, else the nearest enclosing plot's), the design's minimum DBH, whether the design has inclusion rules, and the sample unit its trees belong to. The set-based equivalent of shared.sample_unit_id() and the resolution in shared.expansion_factor_ha(). |
 | `shared.recent_changes` | Unified view of recent changes across all audited tables |
 | `shared.user_activity_summary` | Summary of user activity and change patterns |
+| `shared.v_locations_overview` | Sites with soil, climate and counts. tree_count counts trees (tree_entity_id), not their versions; a row without an entity counts as one tree. |
 | `trees.trees_with_metrics` | Trees with computed metrics (basal area, crown volume, stem count) |
+| `trees.v_tree_change_conflicts` | Review list: changes contested by a field survey, and surveys that contradict a newer measurement. |
+| `trees.v_trees_current` | Current state of every tree, harvested ones included: the newest measured row, with the changes in force from trees.tree_changes laid over it per attribute. tree_id is the measured row the changes rest on. |
+| `trees.v_trees_full` | Every tree row of every variant with species, status, site and main stem. |
+| `trees.v_trees_geojson` | Every tree row of every variant, position as GeoJSON, for export. |
+| `trees.v_trees_latest` | Current state without harvested trees: trees.v_trees_current minus harvested. Simulated, model and XR-edited rows do not count as measured; changes in trees.tree_changes do. |
 
 ### Public API views
 
@@ -1725,9 +2024,11 @@ portal's API page.
 | `damage_agents` | Public API view for damage agents lookup table |
 | `data_source_types` | Data source type classifications (field, lidar, photogrammetry, estimated, simulated) |
 | `deadwood` | Public API view for dead wood inventory |
+| `deadwood_polygons` | Dead wood segmented from orthophotos (imagery.deadwood_polygons). |
 | `disturbance_events` | Public API view for natural disturbance events |
 | `entity_matches` | Every re-identification decision, superseded ones included. Writable by contributors; revise by inserting a decision that supersedes the current one. |
 | `environments` | Public API view for environments table |
+| `field_trees` |  |
 | `geometric_crown_solids` | Public API view for geometric crown solids lookup table |
 | `ground_vegetation` | Public API view for ground vegetation surveys |
 | `growth_forms` | Public API view for growth forms lookup table |
@@ -1738,9 +2039,20 @@ portal's API page.
 | `job_status` | Every job the caller is allowed to see -- their own, or all of them for a curator. Omits claimed_by and next_attempt_at, which are the runner's bookkeeping rather than the submitter's answer. An anon caller matches no policy and so reads an empty list. |
 | `location_soil` | Public API view: the soil map unit of each location with its described properties (shared.soil_map_units). |
 | `locations` | Public API view for locations reference table |
+| `management_areas` | Management areas (management.areas). |
 | `management_events` | Public API view for forest management events |
+| `management_events_trees` | Trees affected by management events (shared.management_events_trees). |
+| `management_feature_types` | Kinds of drawn features (management.feature_types). |
+| `management_features` | Features drawn in a plan (management.features). |
+| `management_plan_locks` | Current plan locks (management.v_plan_locks). Read-only; lock through the plan_lock_* functions. |
+| `management_plans` | Planning variants of management areas (management.plans). |
 | `management_regimes` | Management axis of scenarios: id + name + description + the silvaR thinning preset (silva_rules). Regime 0 holds no trees. |
+| `management_thinning_open` | Open marks with tree positions (management.v_thinning_open). Read-only. |
+| `management_thinning_parameters` | Thinning run parameters per plan (management.thinning_parameters). |
+| `management_tree_marks` | Crop-tree and removal marks per plan (management.tree_marks). |
 | `observations` | Trees as detected or measured by one campaign, the input of re-identification. Writable by contributors. |
+| `ortho_analyses` | Analysis runs on orthophotos (imagery.ortho_analyses). |
+| `orthophotos` | Drone orthophoto catalog (imagery.orthophotos). |
 | `phanerophyte_height_classes` | Public API view for phanerophyte height classes lookup table |
 | `phenology_observations` | Public API view for tree phenology observations |
 | `plot_summaries` | Per sample unit (plot, or the census plot of a fully mapped site), variant and species: living trees per hectare and their basal area, volume, biomass and carbon per hectare, each tree weighted by its expansion factor. A value is NULL when a counted tree lacks it. Sum over species for the all-species value. Filter on variant_id. |
@@ -1765,10 +2077,13 @@ portal's API page.
 | `stems` | Public API view for tree stems table |
 | `strata` | Strata of stratified sampling designs, with area. |
 | `teams` | Teams that own datasets. Readable by everyone; curators create and change them. |
+| `tree_change_conflicts` |  |
+| `tree_changes` |  |
 | `tree_expansion_factors` | Trees per hectare each tree stands for (shared.expansion_factor_ha on the main stem's DBH), with the plot's design, stratum and sampling weight. Filter on variant_id. NULL where the plot has no area or design. |
 | `tree_graph_edges` | Public API view for QSM topology edge overrides (observed/synthetic/derived) |
 | `tree_microhabitats` | Public API view: tree-related microhabitats per tree with type, form, group, source code and provenance. Filter provenance <> 'predicted' for anything that counts biodiversity. |
 | `tree_part_types` | Public API view for tree part types (CityGML feature classes) lookup table |
+| `tree_surveys` |  |
 | `trees` | Public API view for trees table |
 | `ue_climate` | environments.environments merged across variant_name: one row per location, scenario, variant type and period, with each measurement column taken from whichever dataset supplied it. This is the read a scene makes -- ue_environments returns one row per dataset, which since XRFF-395 means two half-empty rows per window where a scenario picker wants one full one. `variant_names` and `process_names` carry the provenance the merge folds away; `conflicting_columns` is empty unless two datasets supplied the same measurement for the same window, in which case the value shown is an arbitrary one of them. Despite the name it also returns the scenario-less rows -- soil chemistry (both years NULL) and the measured soil aggregate -- because the grouping is by period, not by topic. GET /rest/v1/ue_climate?location_id=eq.1&scenario_name=eq.ssp370&order=start_year |
 | `ue_environments` | environments.environments with its location, scenario, variant type and process joined to text, for Unreal. Every column is a scalar and the period is exposed as integer years as well as timestamps. A NULL scenario_name means the row is not a projection (an observed climatology or a permanent site property), not that a pathway is missing -- variant_name says which dataset it is. GET /rest/v1/ue_environments?location_id=eq.1&scenario_name=eq.ssp370&order=start_year |

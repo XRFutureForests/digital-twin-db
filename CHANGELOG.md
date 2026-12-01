@@ -6,6 +6,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Forest management planning** (from the planning app's `forest_management` branch)
+
+Added:
+- New schema `management`: management areas per site; per area several alternative plans
+  (`management.plans`), each made on a base variant; drawn features (skid roads, damage polygons,
+  crop-tree buffers, type list in `data/lookups/feature_types.csv`); crop-tree and removal marks
+  (`management.tree_marks`, by `tree_entity_id`); thinning parameters; check-out locks
+  (`plan_lock_acquire` / `_heartbeat` / `_release`). Published as `public.management_*`.
+- A plan is `open` or `applied` (`plans.state`). `management.apply_plan()` records the harvest of
+  a plan (removals, skid roads, windthrow and biotic areas; crop trees are never taken) as
+  `shared.management_events_trees` rows and `harvest` tree changes, then writes the
+  post-harvest variant (`plans.post_harvest_variant_id`, variant type `post_harvest`): the base
+  variant's trees and stems without every harvested tree, the start state of a per-plan
+  SILVA run. Only `apply_plan` sets the state.
+- Open plans are drafts, readable by contributors only, until `plans.is_published` is set;
+  applied plans are readable by everyone. Contributors create; the creator or a curator changes
+  and deletes. Marks and harvest links are hidden with their tree under dataset access levels.
+- Changes to the `management` tables go to `shared.audit_log` with the client's
+  `app.change_reason`, linked through `shared.audit_log_management`;
+  `shared.user_display_name()` turns a `created_by` id into a name.
+- `trees.tree_changes` records harvests and corrections made between two inventories, each
+  against the `base_tree_id` it was made on; measured rows stay untouched.
+  `trees.v_trees_current` lays the changes in force over the newest measurement
+  (`is_harvested`, `has_open_conflict`, `changed_attributes`); `trees.v_trees_latest` is its
+  non-harvested part. `trees.record_corrections()` refuses a correction when the tree changed
+  since it was read (SQLSTATE 40001). A new measured row supersedes corrections per measured
+  attribute; a harvested tree found again becomes a conflict, listed in
+  `trees.v_tree_change_conflicts` and resolved by curators (`trees.resolve_change_conflict()`).
+- New schema `field`: `field.tree_surveys` takes QField surveys insert-only and merges each
+  three-way against the current state (`mode` `measurement` or `correction`; `state`
+  `accepted`, `conflict` or `error`). Surveys follow the dataset access levels.
+- `imagery.orthophotos` (drone flights served by TiTiler), `imagery.ortho_analyses` and
+  `imagery.deadwood_polygons`; `trees.trees.quality_rvr` (inherited by a new version of a tree)
+  and `crown_poly`; views for the planning app (`trees.v_trees_full`, `v_trees_geojson`,
+  `shared.v_locations_overview`, `public.orthophotos`, ...).
+
+Changed:
+- `shared.refresh_all_lookups()` also refreshes `management.feature_types`; the CSV is baked into
+  the db image, so rebuild the image before applying the migrations to a running database.
+
 **Conda env named after the repo**
 
 Changed:

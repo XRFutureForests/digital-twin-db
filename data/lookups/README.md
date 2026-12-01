@@ -89,6 +89,14 @@ SELECT * FROM shared.refresh_lookup('sensor_types');
 | `axis_structures.csv` | `trees.AxisStructures` | Main axis structure (single leader/polycormic) |
 | `growth_forms.csv` | `trees.GrowthForms` | General growth form classifications |
 
+### Management Schema
+
+First loaded by the migration that creates the table, then by `refresh_all_lookups()` like every other lookup. The ids are fixed: the planning app filters on them.
+
+| File | Target Table | Description |
+|------|--------------|-------------|
+| `feature_types.csv` | `management.feature_types` | Kinds of features drawn in a planning variant |
+
 ## Adding New Species
 
 Edit `taxa.csv` and add a new row:

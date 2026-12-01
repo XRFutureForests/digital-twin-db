@@ -1,6 +1,6 @@
 # Forest Digital Twin Database
 
-Self-hosted Supabase PostgreSQL database for digital forest twin research. 7 custom schemas (shared, point_clouds, trees, sensor, environments, imagery, forest_floor), PostGIS spatial extensions, REST API via PostgREST/Kong, auth via GoTrue. University of Freiburg XR Future Forests Lab (funded by Eva Mayr-Stihl Stiftung).
+Self-hosted Supabase PostgreSQL database for digital forest twin research. custom schemas (shared, point_clouds, trees, sensor, environments, imagery, forest_floor, biodiversity, management, field), PostGIS spatial extensions, REST API via PostgREST/Kong, auth via GoTrue. University of Freiburg XR Future Forests Lab (funded by Eva Mayr-Stihl Stiftung).
 
 ## Documentation Map
 
