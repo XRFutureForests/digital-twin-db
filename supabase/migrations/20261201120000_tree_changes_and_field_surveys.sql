@@ -490,8 +490,8 @@ $$;
 
 CREATE TABLE IF NOT EXISTS field.tree_surveys (
     survey_uuid          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    -- 'erhebung' = new measurement, 'korrektur' = fixes the seen state
-    mode                 text NOT NULL DEFAULT 'erhebung',
+    -- 'measurement' = new measurement, 'correction' = fixes the seen state
+    mode                 text NOT NULL DEFAULT 'measurement',
     tree_entity_id       uuid,
     campaign_id          integer,
     -- state the device saw (from field.v_trees_current at packing time)
@@ -513,7 +513,7 @@ CREATE TABLE IF NOT EXISTS field.tree_surveys (
     surveyed_at          timestamptz NOT NULL DEFAULT now(),
     surveyed_by          varchar(200),
     device               text,
-    -- set by the trigger only: 'uebernommen' | 'konflikt' | 'fehler'
+    -- set by the trigger only: 'accepted' | 'conflict' | 'error'
     state                text,
     message              text,
     result_tree_id       integer,
@@ -582,7 +582,7 @@ BEGIN
     NEW.surveyed_by := who;
 
     BEGIN
-        IF NEW.mode NOT IN ('erhebung', 'korrektur') THEN
+        IF NEW.mode NOT IN ('measurement', 'correction') THEN
             RAISE EXCEPTION 'Unbekannter Modus %.', NEW.mode;
         END IF;
         IF NEW.dbh_cm IS NOT NULL AND NEW.dbh_cm <= 0 THEN
@@ -616,7 +616,7 @@ BEGIN
              WHERE tree_entity_id = NEW.tree_entity_id AND attribute = a
                AND state IN ('active', 'conflict');
 
-            IF NEW.mode = 'korrektur' THEN
+            IF NEW.mode = 'correction' THEN
                 -- Field fixes the seen state: becomes a change like one from the app
                 IF NOT trees.tree_attr_equal(a, field_j, base_j) THEN
                     IF NOT trees.tree_attr_equal(a, cur_j, base_j)
@@ -642,7 +642,7 @@ BEGIN
                 CONTINUE;
             END IF;
 
-            -- mode 'erhebung': three-way merge, out_vals = value of the new measured row
+            -- mode 'measurement': three-way merge, out_vals = value of the new measured row
             IF a = 'tree_status_id' AND oc.kind = 'harvest' THEN
                 -- The tree was found. Only "harvested" or "missing" fits the harvest.
                 SELECT tree_status_name INTO f_status FROM trees.tree_status
@@ -687,7 +687,7 @@ BEGIN
             END IF;
         END LOOP;
 
-        IF NEW.mode = 'erhebung' THEN
+        IF NEW.mode = 'measurement' THEN
             IF NEW.campaign_id IS NULL THEN
                 RAISE EXCEPTION 'Erhebung ohne Kampagne.';
             END IF;
@@ -763,16 +763,16 @@ BEGIN
         END IF;
 
         IF cardinality(conflicts) > 0 THEN
-            NEW.state := 'konflikt';
+            NEW.state := 'conflict';
             NEW.message := 'Prüfen: ' || array_to_string(conflicts, ', ')
                 || ' weicht von einer Änderung seit dem Packen ab.';
         ELSE
-            NEW.state := 'uebernommen';
+            NEW.state := 'accepted';
             NEW.message := CASE WHEN cardinality(notes) > 0
                                 THEN 'Abgelöst bzw. Hinweis: ' || array_to_string(notes, ', ') END;
         END IF;
     EXCEPTION WHEN OTHERS THEN
-        NEW.state := 'fehler';
+        NEW.state := 'error';
         NEW.message := SQLERRM;
         NEW.result_tree_id := NULL;
     END;
@@ -932,7 +932,7 @@ UNION ALL
 SELECT NULL, s.tree_entity_id, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, s.message,
        s.survey_uuid, s.surveyed_at, s.surveyed_by, NULL, NULL
   FROM field.tree_surveys s
- WHERE s.state = 'konflikt'
+ WHERE s.state = 'conflict'
    AND NOT EXISTS (SELECT 1 FROM trees.tree_changes c
                     WHERE c.survey_uuid = s.survey_uuid AND c.state = 'conflict');
 

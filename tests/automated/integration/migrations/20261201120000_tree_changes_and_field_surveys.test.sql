@@ -141,7 +141,7 @@ SELECT tree_entity_id, (SELECT campaign_id FROM camp), species_id, dbh_cm, heigh
        species_id, dbh_cm + 1, height_m, tree_status_id, "position", 'trupp'
   FROM tt WHERE n=4;
 
--- T5: invalid value -> fehler, sync not aborted
+-- T5: invalid value -> error, sync not aborted
 INSERT INTO field.tree_surveys (tree_entity_id, campaign_id, base_dbh_cm, dbh_cm)
 SELECT tree_entity_id, (SELECT campaign_id FROM camp), dbh_cm, 0 FROM tt WHERE n=5;
 
