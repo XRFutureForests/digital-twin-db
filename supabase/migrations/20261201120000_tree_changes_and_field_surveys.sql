@@ -7,7 +7,7 @@
 -- merged against them (three-way merge)
 -- =============================================================================
 -- 87-management-schema.sql left open how a change between two inventories
--- reaches the tree ("NOT HERE: applying a fork"). trees_variant_entity_key
+-- reaches the tree ("NOT HERE: applying a plan"). trees_variant_entity_key
 -- allows one row per tree per variant, and v_trees_latest ranked rows by
 -- measurement_date only, so an edit and a later inventory would silently
 -- override each other.
@@ -17,7 +17,7 @@
 --   * A measured row is never changed. Changes from the app are separate rows
 --     in trees.tree_changes, one per tree and attribute, laid over the newest
 --     measurement by trees.v_trees_current.
---   * The app writes two kinds: 'harvest' (applying a fork, tree_status_id ->
+--   * The app writes two kinds: 'harvest' (applying a plan, tree_status_id ->
 --     harvested, with shared.management_events) and 'correction' (species,
 --     DBH, height, quality, position). No new trees.
 --   * A change records the value its author saw (old_value). It is refused
@@ -82,7 +82,7 @@ CREATE TABLE IF NOT EXISTS trees.tree_changes (
     kind                 text NOT NULL CHECK (kind IN ('correction', 'harvest')),
     source               text NOT NULL DEFAULT 'app' CHECK (source IN ('app', 'qfield')),
     event_date           date NOT NULL,
-    fork_id              integer REFERENCES management.forks (fork_id) ON DELETE SET NULL,
+    plan_id              integer REFERENCES management.plans (plan_id) ON DELETE SET NULL,
     management_event_id  integer REFERENCES shared.management_events (management_event_id)
                          ON DELETE SET NULL,
     -- active     in force
@@ -108,7 +108,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS tree_changes_one_open
     ON trees.tree_changes (tree_entity_id, attribute)
     WHERE state IN ('active', 'conflict');
 CREATE INDEX IF NOT EXISTS idx_tree_changes_state ON trees.tree_changes (state);
-CREATE INDEX IF NOT EXISTS idx_tree_changes_fork  ON trees.tree_changes (fork_id);
+CREATE INDEX IF NOT EXISTS idx_tree_changes_plan  ON trees.tree_changes (plan_id);
 
 COMMENT ON TABLE trees.tree_changes IS
     'Changes to a tree between two inventories (harvest, corrections), one row per tree and attribute. Measured rows stay untouched; trees.v_trees_current lays the changes in force (active, conflict) over the newest measurement.';
@@ -331,15 +331,15 @@ $$;
 
 
 -- -----------------------------------------------------------------------------
--- 5. Applying a fork: the harvest
+-- 5. Applying a plan: the harvest
 -- -----------------------------------------------------------------------------
 -- Same selection as the prototype (archive/simple-db-writes/apply_fork.R):
 -- removals of the thinning first, then skid roads (half the road width),
 -- windthrow and biotic areas; crop trees are never taken. Per tree one
 -- shared.management_events_trees row and one 'harvest' change.
 
-CREATE OR REPLACE FUNCTION management.apply_fork(
-    p_fork_id    integer,
+CREATE OR REPLACE FUNCTION management.apply_plan(
+    p_plan_id    integer,
     p_event_date date DEFAULT current_date,
     p_entered_by text DEFAULT NULL)
 RETURNS TABLE (harvest_cause text, n_trees integer)
@@ -350,19 +350,19 @@ DECLARE
     ev_id    integer;
     harv_id  integer;
 BEGIN
-    SELECT fk.fork_id, fk.is_committed, fk.description, a.location_id
+    SELECT fk.plan_id, fk.is_committed, fk.description, a.location_id
       INTO f
-      FROM management.forks fk JOIN management.areas a ON a.area_id = fk.area_id
-     WHERE fk.fork_id = p_fork_id
+      FROM management.plans fk JOIN management.areas a ON a.area_id = fk.area_id
+     WHERE fk.plan_id = p_plan_id
        FOR UPDATE OF fk;
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'Fork #% existiert nicht.', p_fork_id;
+        RAISE EXCEPTION 'Plan #% existiert nicht.', p_plan_id;
     END IF;
-    IF NOT (management.can_edit_fork(p_fork_id) OR trees.may_resolve_tree_changes()) THEN
-        RAISE EXCEPTION 'Keine Berechtigung, Fork #% anzuwenden.', p_fork_id USING ERRCODE = '42501';
+    IF NOT (management.can_edit_plan(p_plan_id) OR trees.may_resolve_tree_changes()) THEN
+        RAISE EXCEPTION 'Keine Berechtigung, Plan #% anzuwenden.', p_plan_id USING ERRCODE = '42501';
     END IF;
     IF f.is_committed THEN
-        RAISE EXCEPTION 'Fork #% wurde bereits angewandt.', p_fork_id;
+        RAISE EXCEPTION 'Plan #% wurde bereits angewandt.', p_plan_id;
     END IF;
 
     SELECT tree_status_id INTO harv_id FROM trees.tree_status WHERE tree_status_name = 'harvested';
@@ -370,15 +370,15 @@ BEGIN
     INSERT INTO shared.management_events
            (location_id, event_type, event_date, description, performed_by, created_by)
     VALUES (f.location_id, 'harvesting', p_event_date,
-            'Fork #' || p_fork_id || COALESCE(': ' || f.description, ''), who, who)
+            'Plan #' || p_plan_id || COALESCE(': ' || f.description, ''), who, who)
     RETURNING management_event_id INTO ev_id;
 
     DROP TABLE IF EXISTS _harvest;
     CREATE TEMP TABLE _harvest ON COMMIT DROP AS
     WITH cand AS (
         SELECT tt.tree_entity_id, 'planned'::text AS cause, 1 AS prio
-          FROM management.thinning_trees tt
-         WHERE tt.fork_id = p_fork_id AND tt.role = 'removal'
+          FROM management.tree_marks tt
+         WHERE tt.plan_id = p_plan_id AND tt.role = 'removal'
         UNION ALL
         SELECT c.tree_entity_id,
                CASE ft.feature_type_id WHEN 1 THEN 'skid_road' WHEN 2 THEN 'windthrow' ELSE 'biotic' END,
@@ -390,13 +390,13 @@ BEGIN
                     THEN st_dwithin(c."position"::geography, ft.geom::geography,
                                     COALESCE(ft.skid_width_m, 0) / 2.0)
                     ELSE st_within(c."position", ft.geom) END
-         WHERE ft.fork_id = p_fork_id AND ft.feature_type_id IN (1, 2, 3)
+         WHERE ft.plan_id = p_plan_id AND ft.feature_type_id IN (1, 2, 3)
     ), pick AS (
         SELECT DISTINCT ON (cand.tree_entity_id) cand.tree_entity_id, cand.cause
           FROM cand
          WHERE cand.tree_entity_id NOT IN (
-                   SELECT z.tree_entity_id FROM management.thinning_trees z
-                    WHERE z.fork_id = p_fork_id AND z.role = 'z')
+                   SELECT z.tree_entity_id FROM management.tree_marks z
+                    WHERE z.plan_id = p_plan_id AND z.role = 'crop_tree')
          ORDER BY cand.tree_entity_id, cand.prio
     )
     SELECT p.tree_entity_id, p.cause, c.tree_id, c.tree_status_id, c.location_id
@@ -408,18 +408,18 @@ BEGIN
                           AND oc.attribute = 'tree_status_id'
                           AND oc.state IN ('active', 'conflict'));
 
-    INSERT INTO shared.management_events_trees (management_event_id, tree_id, harvest_cause, fork_id)
-    SELECT ev_id, h.tree_id, h.cause, p_fork_id FROM _harvest h;
+    INSERT INTO shared.management_events_trees (management_event_id, tree_id, harvest_cause, plan_id)
+    SELECT ev_id, h.tree_id, h.cause, p_plan_id FROM _harvest h;
 
     INSERT INTO trees.tree_changes
            (tree_entity_id, location_id, base_tree_id, attribute, old_value, new_value,
-            kind, source, event_date, fork_id, management_event_id, created_by)
+            kind, source, event_date, plan_id, management_event_id, created_by)
     SELECT h.tree_entity_id, h.location_id, h.tree_id, 'tree_status_id',
            to_jsonb(h.tree_status_id), to_jsonb(harv_id),
-           'harvest', 'app', p_event_date, p_fork_id, ev_id, who
+           'harvest', 'app', p_event_date, p_plan_id, ev_id, who
       FROM _harvest h;
 
-    UPDATE management.forks SET is_committed = true WHERE fork_id = p_fork_id;
+    UPDATE management.plans SET is_committed = true WHERE plan_id = p_plan_id;
 
     RETURN QUERY SELECT h.cause, count(*)::integer FROM _harvest h GROUP BY h.cause ORDER BY 1;
 END;
@@ -865,7 +865,7 @@ CREATE CONSTRAINT TRIGGER trigger_trees_reconcile_changes
 CREATE OR REPLACE VIEW trees.v_tree_change_conflicts WITH (security_invoker = on) AS
 SELECT c.change_id, c.tree_entity_id, c.location_id, c.attribute, c.kind,
        c.old_value AS seen_by_change, c.new_value AS change_value,
-       c.created_by AS changed_by, c.event_date, c.fork_id, c.state_note,
+       c.created_by AS changed_by, c.event_date, c.plan_id, c.state_note,
        s.survey_uuid, s.surveyed_at, s.surveyed_by,
        field.survey_attr(s, c.attribute, true)  AS seen_in_field,
        field.survey_attr(s, c.attribute, false) AS field_value
@@ -949,10 +949,10 @@ GRANT SELECT ON field.tree_surveys, field.v_trees_current TO anon, authenticated
 GRANT ALL ON field.tree_surveys TO service_role;
 
 REVOKE ALL ON FUNCTION trees.record_corrections(uuid, jsonb, date, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION management.apply_fork(integer, date, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION management.apply_plan(integer, date, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION trees.resolve_change_conflict(bigint, boolean, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION trees.record_corrections(uuid, jsonb, date, text) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION management.apply_fork(integer, date, text) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION management.apply_plan(integer, date, text) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION trees.resolve_change_conflict(bigint, boolean, text, text) TO authenticated, service_role;
 
 

@@ -44,7 +44,7 @@
 --     match imagery.images; attrs is source_attributes, as elsewhere.
 --
 -- Left out on purpose (decided 2026-11-05): tree_role, because planning never
--- changes a tree and crop trees live in management.thinning_trees; glb_url,
+-- changes a tree and crop trees live in management.tree_marks; glb_url,
 -- because nothing displays it at the moment.
 -- =============================================================================
 

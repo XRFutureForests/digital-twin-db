@@ -68,7 +68,7 @@ ROLE_QUALIFIED_FKS = {
     "trees.growth_simulations.base_tree_id",
     "trees.tree_changes.base_tree_id",
     "trees.simulation_runs.base_variant_id",
-    "management.forks.base_variant_id",
+    "management.plans.base_variant_id",
         }
 
 # Provenance columns are deliberately not CHECK-guarded: a new writer with a new

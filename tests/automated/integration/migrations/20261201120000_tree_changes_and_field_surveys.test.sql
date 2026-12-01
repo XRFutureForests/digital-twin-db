@@ -77,19 +77,19 @@ SELECT tree_entity_id, (SELECT campaign_id FROM camp), species_id, dbh_cm, heigh
        (SELECT c FROM sp2), dbh_cm, height_m, tree_status_id, "position", 'trupp'
   FROM tt WHERE n=3;
 
--- T4: harvest via fork, then tree found in the field -> conflict
+-- T4: harvest via plan, then tree found in the field -> conflict
 INSERT INTO management.areas (location_id, geom, description)
 SELECT location_id, extensions.st_buffer("position"::extensions.geography, 30)::extensions.geometry, 'Test 89'
   FROM tt WHERE n=4;
-INSERT INTO management.forks (area_id, base_variant_id, description)
+INSERT INTO management.plans (area_id, base_variant_id, description)
 SELECT (SELECT max(area_id) FROM management.areas), variant_id, 'Test 89' FROM tt WHERE n=4;
-INSERT INTO management.thinning_trees (fork_id, tree_entity_id, role)
-SELECT (SELECT max(fork_id) FROM management.forks), tree_entity_id, 'removal' FROM tt WHERE n=4;
-SELECT 'T4 apply' AS t, * FROM management.apply_fork((SELECT max(fork_id) FROM management.forks), DATE '2026-11-20', 'tester');
+INSERT INTO management.tree_marks (plan_id, tree_entity_id, role)
+SELECT (SELECT max(plan_id) FROM management.plans), tree_entity_id, 'removal' FROM tt WHERE n=4;
+SELECT 'T4 apply' AS t, * FROM management.apply_plan((SELECT max(plan_id) FROM management.plans), DATE '2026-11-20', 'tester');
 SELECT 'T4 in latest?' AS t, count(*) FROM trees.v_trees_latest WHERE tree_entity_id = (SELECT tree_entity_id FROM tt WHERE n=4);
 SELECT 'T4 field view' AS t, is_harvested, tree_status_name FROM field.v_trees_current WHERE tree_entity_id = (SELECT tree_entity_id FROM tt WHERE n=4);
 DO $$ BEGIN
-  PERFORM management.apply_fork((SELECT max(fork_id) FROM management.forks));
+  PERFORM management.apply_plan((SELECT max(plan_id) FROM management.plans));
   RAISE NOTICE 'T4b FEHLER: zweimal angewandt';
 EXCEPTION WHEN raise_exception THEN RAISE NOTICE 'T4b ok: %', SQLERRM;
 END $$;
@@ -123,11 +123,11 @@ SELECT 'T7 corr' AS t, attribute, state FROM trees.record_corrections(
   DATE '2026-11-18', 'tester');
 INSERT INTO management.areas (location_id, geom, description)
 SELECT location_id, extensions.st_buffer("position"::extensions.geography, 1)::extensions.geometry, 'Test 89 T8' FROM tt WHERE n=8;
-INSERT INTO management.forks (area_id, base_variant_id, description)
+INSERT INTO management.plans (area_id, base_variant_id, description)
 SELECT (SELECT max(area_id) FROM management.areas), variant_id, 'Test 89 T8' FROM tt WHERE n=8;
-INSERT INTO management.thinning_trees (fork_id, tree_entity_id, role)
-SELECT (SELECT max(fork_id) FROM management.forks), tree_entity_id, 'removal' FROM tt WHERE n=8;
-SELECT 'T8 apply' AS t, * FROM management.apply_fork((SELECT max(fork_id) FROM management.forks), DATE '2026-11-20', 'tester');
+INSERT INTO management.tree_marks (plan_id, tree_entity_id, role)
+SELECT (SELECT max(plan_id) FROM management.plans), tree_entity_id, 'removal' FROM tt WHERE n=8;
+SELECT 'T8 apply' AS t, * FROM management.apply_plan((SELECT max(plan_id) FROM management.plans), DATE '2026-11-20', 'tester');
 
 -- Scan inventory 2027: new variant, species copied, DBH and height measured, status unknown
 INSERT INTO shared.variants (location_id, scenario_id, variant_type_id, variant_name, sort_order, description)

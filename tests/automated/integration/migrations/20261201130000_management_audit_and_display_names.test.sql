@@ -15,23 +15,23 @@ SELECT set_config('request.jwt.claims',
   FROM me;
 SET LOCAL ROLE authenticated;
 
-SELECT set_config('app.change_reason', 'Test 90: Fork gespeichert', true);
+SELECT set_config('app.change_reason', 'Test 90: Plan gespeichert', true);
 INSERT INTO management.areas (location_id, geom, description)
 SELECT location_id, extensions.st_buffer(extensions.st_setsrid(extensions.st_makepoint(longitude, latitude), 4326)::extensions.geography, 20)::extensions.geometry, 'Test 90'
   FROM trees.v_trees_latest WHERE location_name = 'mathisle' LIMIT 1;
-INSERT INTO management.forks (area_id, base_variant_id, description)
+INSERT INTO management.plans (area_id, base_variant_id, description)
 SELECT max(area_id), (SELECT max(variant_id) FROM trees.v_trees_latest WHERE location_name = 'mathisle'), 'Test 90'
   FROM management.areas;
-UPDATE management.forks SET description = 'Test 90 geändert' WHERE fork_id = (SELECT max(fork_id) FROM management.forks);
+UPDATE management.plans SET description = 'Test 90 geändert' WHERE plan_id = (SELECT max(plan_id) FROM management.plans);
 -- No-op update: not recorded
-UPDATE management.forks SET description = description WHERE fork_id = (SELECT max(fork_id) FROM management.forks);
-DELETE FROM management.forks WHERE fork_id = (SELECT max(fork_id) FROM management.forks);
+UPDATE management.plans SET description = description WHERE plan_id = (SELECT max(plan_id) FROM management.plans);
+DELETE FROM management.plans WHERE plan_id = (SELECT max(plan_id) FROM management.plans);
 
 SELECT 'A1 created_by = uid' AS t, created_by = (SELECT uid FROM me) AS ok FROM management.areas WHERE description = 'Test 90';
 SELECT 'A2 trail' AS t, l.table_name, a.change_type, a.change_reason, a.user_id = (SELECT uid FROM me) AS own,
        (a.new_value::jsonb ->> 'description') AS new_descr
   FROM shared.audit_log_management l JOIN shared.audit_log a USING (audit_log_id)
- WHERE a.change_reason = 'Test 90: Fork gespeichert' ORDER BY a.audit_log_id;
+ WHERE a.change_reason = 'Test 90: Plan gespeichert' ORDER BY a.audit_log_id;
 SELECT 'A3 display name' AS t, shared.user_display_name(created_by) IS NOT NULL AND shared.user_display_name(created_by) <> created_by AS ok
   FROM management.areas WHERE description = 'Test 90';
 SELECT 'A4 legacy text' AS t, shared.user_display_name('Lokaler Test') = 'Lokaler Test' AS ok;

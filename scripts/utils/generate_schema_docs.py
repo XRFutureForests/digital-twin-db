@@ -40,7 +40,7 @@ SCHEMA_NOTES = {
     "point_clouds": "Point clouds and scanners",
     "imagery": "Images",
     "forest_floor": "Plot-level dead wood and ground vegetation surveys",
-    "management": "Planning areas, planning variants (forks), drawn features, thinning marks, fork locks",
+    "management": "Planning areas, planning variants (plans), drawn features, tree marks, plan locks",
     "field": "Field surveys uploaded from QField, merged into trees by a trigger",
     "biodiversity": "Site checklists of recorded taxa (GBIF, Natura 2000)",
 }

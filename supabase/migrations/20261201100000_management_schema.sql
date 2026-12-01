@@ -1,17 +1,17 @@
 -- =============================================================================
--- management: planning areas, planning variants ("forks"), thinning, fork locks
+-- management: planning areas, planning variants ("plans"), thinning, plan locks
 -- =============================================================================
 -- Ports the planning schema of the Shiny app (twinfrontend) from the
 -- simple-postgres prototype (digital-twin-feature-simple-postgres, init files
 -- 10, 12 and 16) into this database. A forester draws a management area, plans
--- one or more forks on it -- skid roads, windthrow/biotic damage polygons,
+-- one or more plans on it -- skid roads, windthrow/biotic damage polygons,
 -- crop-tree buffers -- and marks crop trees and trees for removal.
 --
 -- Decided 2026-10-30 (owner), each deliberately different from the prototype:
 --
---   * Planning never changes a tree. A mark lives in management.thinning_trees
+--   * Planning never changes a tree. A mark lives in management.tree_marks
 --     only. The prototype gave a marked tree a new version with one of four
---     'harvesting ...' statuses (tree_status_id 7-10) when a fork was applied;
+--     'harvesting ...' statuses (tree_status_id 7-10) when a plan was applied;
 --     here only the actual harvest touches the tree, together with a
 --     shared.management_events row. Why the tree came out (planned, windthrow,
 --     biotic, skid road) is recorded per tree in
@@ -19,9 +19,9 @@
 --     shared.disturbance_events_trees, so tree_status keeps one 'harvested'.
 --   * A mark points at trees.trees.tree_entity_id, the identity a tree keeps
 --     across all its versions, not at one row. A tree that is re-measured while
---     the fork is open keeps its marks. tree_entity_id is not unique in
+--     the plan is open keeps its marks. tree_entity_id is not unique in
 --     trees.trees, so a trigger checks it instead of a foreign key.
---   * An area belongs to a site (location_id), and a fork records the variant
+--   * An area belongs to a site (location_id), and a plan records the variant
 --     it was planned on (base_variant_id) and optionally the scenario it plans
 --     towards (e.g. crop_tree_thinning). A trigger keeps all three on the
 --     area's site.
@@ -29,13 +29,13 @@
 --     names: created_by is auth.uid() (or 'system') via shared.set_created_by();
 --     everyone reads; contributors create; the creator or a curator changes and
 --     deletes. Features, marks and run parameters inherit the right from their
---     fork (management.can_edit_fork).
+--     plan (management.can_edit_plan).
 --   * Names follow this database's conventions (plural tables, is_ booleans,
 --     unit suffixes): management_area -> areas, mng_id -> area_id,
---     management_fork -> forks, committed -> is_committed, management_feature ->
+--     management_fork -> plans, committed -> is_committed, management_feature ->
 --     features, skid_width/skid_dist -> skid_width_m/skid_distance_m,
---     thinning_tree -> thinning_trees, ziel_bhd -> target_dbh_cm,
---     spacing_radius -> spacing_radius_m, fork_lock -> fork_locks.
+--     thinning_tree -> tree_marks, ziel_bhd -> target_dbh_cm,
+--     spacing_radius -> spacing_radius_m, fork_lock -> plan_locks.
 --
 -- Geometry stays EPSG:4326 like every geometry column here (see
 -- shared.locations.crs_epsg for the projected frame of a site).
@@ -48,7 +48,7 @@
 -- Dataset access levels (XRFF-625): a mark or harvest link is hidden with its
 -- tree, like the other child tables of trees.trees.
 --
--- NOT HERE: applying a fork (recording the harvest on the tree, the event and
+-- NOT HERE: applying a plan (recording the harvest on the tree, the event and
 -- its tree links). trees_variant_entity_key allows one row per tree per
 -- variant, so a harvest cannot be a new row in the same variant; how a change
 -- between two inventories reaches the tree is not settled yet.
@@ -59,8 +59,8 @@
 CREATE SCHEMA IF NOT EXISTS management;
 
 COMMENT ON SCHEMA management IS
-    'Forest management planning: areas, planning variants (forks), drawn features, '
-    'crop-tree and removal marks, fork locks. Planning never changes trees.trees.';
+    'Forest management planning: areas, planning variants (plans), drawn features, '
+    'crop-tree and removal marks, plan locks. Planning never changes trees.trees.';
 
 GRANT USAGE ON SCHEMA management TO anon, authenticated, service_role;
 
@@ -97,7 +97,7 @@ CREATE TABLE IF NOT EXISTS management.feature_types (
 );
 
 COMMENT ON TABLE management.feature_types IS
-    'Kinds of features drawn in a fork. Fixed ids, read by the Shiny app.';
+    'Kinds of features drawn in a plan. Fixed ids, read by the Shiny app.';
 
 -- Rows come from data/lookups/feature_types.csv like every other lookup.
 -- The first load goes through the registry here; refresh-lookups.sql reloads it
@@ -166,8 +166,8 @@ END;
 $function$;
 
 
-CREATE TABLE IF NOT EXISTS management.forks (
-    fork_id         integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS management.plans (
+    plan_id         integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
     area_id         integer NOT NULL
                     REFERENCES management.areas(area_id) ON DELETE CASCADE,
     base_variant_id integer NOT NULL REFERENCES shared.variants(variant_id),
@@ -179,25 +179,25 @@ CREATE TABLE IF NOT EXISTS management.forks (
     created_by      character varying(200)
 );
 
-CREATE INDEX IF NOT EXISTS idx_management_forks_area
-    ON management.forks (area_id);
-CREATE INDEX IF NOT EXISTS idx_management_forks_base_variant
-    ON management.forks (base_variant_id);
+CREATE INDEX IF NOT EXISTS idx_management_plans_area
+    ON management.plans (area_id);
+CREATE INDEX IF NOT EXISTS idx_management_plans_base_variant
+    ON management.plans (base_variant_id);
 
-COMMENT ON TABLE management.forks IS
-    'Planning variant ("fork") of a management area.';
-COMMENT ON COLUMN management.forks.base_variant_id IS
+COMMENT ON TABLE management.plans IS
+    'Planning variant ("plan") of a management area.';
+COMMENT ON COLUMN management.plans.base_variant_id IS
     'shared.variants row whose trees the plan was made on. Same site as the area.';
-COMMENT ON COLUMN management.forks.scenario_id IS
+COMMENT ON COLUMN management.plans.scenario_id IS
     'Optional shared.scenarios row the plan works towards (e.g. crop_tree_thinning). Same site as the area.';
-COMMENT ON COLUMN management.forks.is_committed IS
-    'The fork has been applied. Marks of a committed fork no longer show in v_thinning_open.';
+COMMENT ON COLUMN management.plans.is_committed IS
+    'The plan has been applied. Marks of a committed plan no longer show in v_thinning_open.';
 
 
 CREATE TABLE IF NOT EXISTS management.features (
     feature_id      integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    fork_id         integer NOT NULL
-                    REFERENCES management.forks(fork_id) ON DELETE CASCADE,
+    plan_id         integer NOT NULL
+                    REFERENCES management.plans(plan_id) ON DELETE CASCADE,
     feature_type_id smallint NOT NULL
                     REFERENCES management.feature_types(feature_type_id),
     skid_width_m    double precision,
@@ -210,25 +210,25 @@ CREATE TABLE IF NOT EXISTS management.features (
 
 CREATE INDEX IF NOT EXISTS idx_management_features_geom
     ON management.features USING gist (geom);
-CREATE INDEX IF NOT EXISTS idx_management_features_fork
-    ON management.features (fork_id);
+CREATE INDEX IF NOT EXISTS idx_management_features_plan
+    ON management.features (plan_id);
 
 COMMENT ON TABLE management.features IS
-    'Areas and lines drawn in a fork: skid roads, windthrow/biotic damage polygons, crop-tree buffers.';
+    'Areas and lines drawn in a plan: skid roads, windthrow/biotic damage polygons, crop-tree buffers.';
 
 
 -- The figures are redundant to the tree on purpose: they record what the
 -- decision was based on (Df-24 target diameter, spacing radius, Hegyi index),
 -- even after the stand has changed.
-CREATE TABLE IF NOT EXISTS management.thinning_trees (
-    fork_id          integer NOT NULL
-                     REFERENCES management.forks(fork_id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS management.tree_marks (
+    plan_id          integer NOT NULL
+                     REFERENCES management.plans(plan_id) ON DELETE CASCADE,
     tree_entity_id   uuid NOT NULL,
-    -- 'z'       = crop tree (Zukunftsbaum), stays and is favoured
+    -- 'crop_tree' = crop tree (Zukunftsbaum), stays and is favoured
     -- 'removal' = competitor, marked for removal
-    role             text NOT NULL CHECK (role IN ('z', 'removal')),
+    role             text NOT NULL CHECK (role IN ('crop_tree', 'removal')),
     -- the crop tree a removal favours (role = 'removal' only)
-    z_tree_entity_id uuid,
+    crop_tree_entity_id uuid,
     quality_rvr      character(1),
     dbh_cm           double precision,
     df24_group       text,
@@ -238,39 +238,39 @@ CREATE TABLE IF NOT EXISTS management.thinning_trees (
     hegyi_share      double precision,
     created_at       timestamptz NOT NULL DEFAULT now(),
     created_by       character varying(200),
-    PRIMARY KEY (fork_id, tree_entity_id)
+    PRIMARY KEY (plan_id, tree_entity_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_management_thinning_trees_entity
-    ON management.thinning_trees (tree_entity_id);
+CREATE INDEX IF NOT EXISTS idx_management_tree_marks_entity
+    ON management.tree_marks (tree_entity_id);
 
-COMMENT ON TABLE management.thinning_trees IS
-    'Crop trees and removal marks per fork. A mark never changes the tree; it takes effect when the harvest is recorded.';
-COMMENT ON COLUMN management.thinning_trees.tree_entity_id IS
-    'trees.trees.tree_entity_id: the tree across all its versions. Must exist in the fork''s base variant.';
+COMMENT ON TABLE management.tree_marks IS
+    'Crop trees and removal marks per plan. A mark never changes the tree; it takes effect when the harvest is recorded.';
+COMMENT ON COLUMN management.tree_marks.tree_entity_id IS
+    'trees.trees.tree_entity_id: the tree across all its versions. Must exist in the plan''s base variant.';
 
 
-CREATE TABLE IF NOT EXISTS management.thinning_runs (
-    fork_id    integer PRIMARY KEY
-               REFERENCES management.forks(fork_id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS management.thinning_parameters (
+    plan_id    integer PRIMARY KEY
+               REFERENCES management.plans(plan_id) ON DELETE CASCADE,
     params     jsonb NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     created_by character varying(200)
 );
 
-COMMENT ON TABLE management.thinning_runs IS
-    'Parameters of the thinning run per fork (target diameter per species, upper storey, Hegyi factor, quality classes), so a saved thinning can be reopened with the values it was computed with.';
+COMMENT ON TABLE management.thinning_parameters IS
+    'Parameters of the thinning run per plan (target diameter per species, upper storey, Hegyi factor, quality classes), so a saved thinning can be reopened with the values it was computed with.';
 
 
--- Check-out lock per fork. The Shiny app replaces a fork as a whole on save,
--- so two people editing the same fork would silently overwrite each other. A
+-- Check-out lock per plan. The Shiny app replaces a plan as a whole on save,
+-- so two people editing the same plan would silently overwrite each other. A
 -- table rather than pg_advisory_lock: the app shares one database session
 -- between all its users, and the lock must survive minutes to hours of editing.
 -- Not a guarantee -- an offline field device cannot hold it and a stale lock
 -- must be taken over -- so the app also compares a fingerprint on save.
-CREATE TABLE IF NOT EXISTS management.fork_locks (
-    fork_id      integer PRIMARY KEY
-                 REFERENCES management.forks(fork_id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS management.plan_locks (
+    plan_id      integer PRIMARY KEY
+                 REFERENCES management.plans(plan_id) ON DELETE CASCADE,
     locked_by    character varying(200) NOT NULL,
     -- distinguishes two windows of the same person, so a session can take its
     -- own lock again instead of locking itself out
@@ -281,12 +281,12 @@ CREATE TABLE IF NOT EXISTS management.fork_locks (
     heartbeat_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS idx_management_fork_locks_heartbeat
-    ON management.fork_locks (heartbeat_at);
+CREATE INDEX IF NOT EXISTS idx_management_plan_locks_heartbeat
+    ON management.plan_locks (heartbeat_at);
 
-COMMENT ON TABLE management.fork_locks IS
-    'Check-out lock per fork, held by the editing session. Taken, refreshed and released through management.fork_lock_acquire/_heartbeat/_release.';
-COMMENT ON COLUMN management.fork_locks.locked_by IS
+COMMENT ON TABLE management.plan_locks IS
+    'Check-out lock per plan, held by the editing session. Taken, refreshed and released through management.plan_lock_acquire/_heartbeat/_release.';
+COMMENT ON COLUMN management.plan_locks.locked_by IS
     'auth.uid() of the holder; for a caller without a user token, the name it passed.';
 
 
@@ -299,23 +299,23 @@ CREATE TABLE IF NOT EXISTS shared.management_events_trees (
                         REFERENCES trees.trees(tree_id) ON DELETE CASCADE,
     harvest_cause       character varying(50)
                         CHECK (harvest_cause IN ('planned', 'windthrow', 'biotic', 'skid_road')),
-    fork_id             integer
-                        REFERENCES management.forks(fork_id) ON DELETE SET NULL,
+    plan_id             integer
+                        REFERENCES management.plans(plan_id) ON DELETE SET NULL,
     notes               text,
     PRIMARY KEY (management_event_id, tree_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_mgmt_events_trees_tree
     ON shared.management_events_trees (tree_id);
-CREATE INDEX IF NOT EXISTS idx_mgmt_events_trees_fork
-    ON shared.management_events_trees (fork_id);
+CREATE INDEX IF NOT EXISTS idx_mgmt_events_trees_plan
+    ON shared.management_events_trees (plan_id);
 
 COMMENT ON TABLE shared.management_events_trees IS
     'Links management events to the individual trees they affected.';
 COMMENT ON COLUMN shared.management_events_trees.harvest_cause IS
     'Why the tree was removed: planned (regular management), windthrow, biotic, skid_road. NULL for events that do not remove the tree.';
-COMMENT ON COLUMN shared.management_events_trees.fork_id IS
-    'The fork the removal was planned in, if any.';
+COMMENT ON COLUMN shared.management_events_trees.plan_id IS
+    'The plan the removal was planned in, if any.';
 
 
 -- -----------------------------------------------------------------------------
@@ -331,8 +331,8 @@ BEGIN
 END;
 $$;
 
--- A fork's base variant and scenario must be on its area's site.
-CREATE OR REPLACE FUNCTION management.check_fork_site() RETURNS trigger
+-- A plan's base variant and scenario must be on its area's site.
+CREATE OR REPLACE FUNCTION management.check_plan_site() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 DECLARE
@@ -359,23 +359,23 @@ BEGIN
 END;
 $$;
 
--- A mark must name a tree of the fork's base variant (tree_entity_id has no
+-- A mark must name a tree of the plan's base variant (tree_entity_id has no
 -- unique constraint to point a foreign key at).
-CREATE OR REPLACE FUNCTION management.check_thinning_tree() RETURNS trigger
+CREATE OR REPLACE FUNCTION management.check_tree_mark() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 DECLARE
     v_variant integer;
     v_entity  uuid;
 BEGIN
-    SELECT base_variant_id INTO v_variant FROM management.forks WHERE fork_id = NEW.fork_id;
+    SELECT base_variant_id INTO v_variant FROM management.plans WHERE plan_id = NEW.plan_id;
 
-    FOREACH v_entity IN ARRAY ARRAY[NEW.tree_entity_id, NEW.z_tree_entity_id] LOOP
+    FOREACH v_entity IN ARRAY ARRAY[NEW.tree_entity_id, NEW.crop_tree_entity_id] LOOP
         CONTINUE WHEN v_entity IS NULL;
         IF NOT EXISTS (SELECT 1 FROM trees.trees
                        WHERE tree_entity_id = v_entity AND variant_id = v_variant) THEN
-            RAISE EXCEPTION 'tree_entity_id % is not in base variant % of fork %',
-                v_entity, v_variant, NEW.fork_id
+            RAISE EXCEPTION 'tree_entity_id % is not in base variant % of plan %',
+                v_entity, v_variant, NEW.plan_id
                 USING ERRCODE = 'foreign_key_violation';
         END IF;
     END LOOP;
@@ -391,31 +391,31 @@ DROP TRIGGER IF EXISTS trigger_management_areas_updated_at ON management.areas;
 CREATE TRIGGER trigger_management_areas_updated_at BEFORE UPDATE ON management.areas
     FOR EACH ROW EXECUTE FUNCTION management.update_updated_at_column();
 
-DROP TRIGGER IF EXISTS trigger_management_forks_created_by ON management.forks;
-CREATE TRIGGER trigger_management_forks_created_by BEFORE INSERT ON management.forks
+DROP TRIGGER IF EXISTS trigger_management_plans_created_by ON management.plans;
+CREATE TRIGGER trigger_management_plans_created_by BEFORE INSERT ON management.plans
     FOR EACH ROW EXECUTE FUNCTION shared.set_created_by();
-DROP TRIGGER IF EXISTS trigger_management_forks_updated_at ON management.forks;
-CREATE TRIGGER trigger_management_forks_updated_at BEFORE UPDATE ON management.forks
+DROP TRIGGER IF EXISTS trigger_management_plans_updated_at ON management.plans;
+CREATE TRIGGER trigger_management_plans_updated_at BEFORE UPDATE ON management.plans
     FOR EACH ROW EXECUTE FUNCTION management.update_updated_at_column();
-DROP TRIGGER IF EXISTS trigger_management_forks_site ON management.forks;
-CREATE TRIGGER trigger_management_forks_site
-    BEFORE INSERT OR UPDATE OF area_id, base_variant_id, scenario_id ON management.forks
-    FOR EACH ROW EXECUTE FUNCTION management.check_fork_site();
+DROP TRIGGER IF EXISTS trigger_management_plans_site ON management.plans;
+CREATE TRIGGER trigger_management_plans_site
+    BEFORE INSERT OR UPDATE OF area_id, base_variant_id, scenario_id ON management.plans
+    FOR EACH ROW EXECUTE FUNCTION management.check_plan_site();
 
 DROP TRIGGER IF EXISTS trigger_management_features_created_by ON management.features;
 CREATE TRIGGER trigger_management_features_created_by BEFORE INSERT ON management.features
     FOR EACH ROW EXECUTE FUNCTION shared.set_created_by();
 
-DROP TRIGGER IF EXISTS trigger_management_thinning_trees_created_by ON management.thinning_trees;
-CREATE TRIGGER trigger_management_thinning_trees_created_by BEFORE INSERT ON management.thinning_trees
+DROP TRIGGER IF EXISTS trigger_management_tree_marks_created_by ON management.tree_marks;
+CREATE TRIGGER trigger_management_tree_marks_created_by BEFORE INSERT ON management.tree_marks
     FOR EACH ROW EXECUTE FUNCTION shared.set_created_by();
-DROP TRIGGER IF EXISTS trigger_management_thinning_trees_check ON management.thinning_trees;
-CREATE TRIGGER trigger_management_thinning_trees_check
-    BEFORE INSERT OR UPDATE OF fork_id, tree_entity_id, z_tree_entity_id ON management.thinning_trees
-    FOR EACH ROW EXECUTE FUNCTION management.check_thinning_tree();
+DROP TRIGGER IF EXISTS trigger_management_tree_marks_check ON management.tree_marks;
+CREATE TRIGGER trigger_management_tree_marks_check
+    BEFORE INSERT OR UPDATE OF plan_id, tree_entity_id, crop_tree_entity_id ON management.tree_marks
+    FOR EACH ROW EXECUTE FUNCTION management.check_tree_mark();
 
-DROP TRIGGER IF EXISTS trigger_management_thinning_runs_created_by ON management.thinning_runs;
-CREATE TRIGGER trigger_management_thinning_runs_created_by BEFORE INSERT ON management.thinning_runs
+DROP TRIGGER IF EXISTS trigger_management_thinning_parameters_created_by ON management.thinning_parameters;
+CREATE TRIGGER trigger_management_thinning_parameters_created_by BEFORE INSERT ON management.thinning_parameters
     FOR EACH ROW EXECUTE FUNCTION shared.set_created_by();
 
 
@@ -423,27 +423,27 @@ CREATE TRIGGER trigger_management_thinning_runs_created_by BEFORE INSERT ON mana
 -- 3. Row level security
 -- -----------------------------------------------------------------------------
 
--- Who may change a fork and everything in it: its creator, if still a
--- contributor, or a curator. SECURITY INVOKER: forks are readable by everyone.
-CREATE OR REPLACE FUNCTION management.can_edit_fork(p_fork_id integer) RETURNS boolean
+-- Who may change a plan and everything in it: its creator, if still a
+-- contributor, or a curator. SECURITY INVOKER: plans are readable by everyone.
+CREATE OR REPLACE FUNCTION management.can_edit_plan(p_plan_id integer) RETURNS boolean
     LANGUAGE sql STABLE
     AS $$
     SELECT shared.is_curator()
         OR (shared.is_contributor() AND EXISTS (
-                SELECT 1 FROM management.forks f
-                 WHERE f.fork_id = p_fork_id AND f.created_by = auth.uid()::text));
+                SELECT 1 FROM management.plans f
+                 WHERE f.plan_id = p_plan_id AND f.created_by = auth.uid()::text));
 $$;
 
-COMMENT ON FUNCTION management.can_edit_fork(integer) IS
-    'True when the caller may change the fork, its features, marks, run parameters and lock: curator, or the contributor who created it.';
+COMMENT ON FUNCTION management.can_edit_plan(integer) IS
+    'True when the caller may change the plan, its features, marks, run parameters and lock: curator, or the contributor who created it.';
 
 ALTER TABLE management.areas            ENABLE ROW LEVEL SECURITY;
 ALTER TABLE management.feature_types    ENABLE ROW LEVEL SECURITY;
-ALTER TABLE management.forks            ENABLE ROW LEVEL SECURITY;
+ALTER TABLE management.plans            ENABLE ROW LEVEL SECURITY;
 ALTER TABLE management.features         ENABLE ROW LEVEL SECURITY;
-ALTER TABLE management.thinning_trees   ENABLE ROW LEVEL SECURITY;
-ALTER TABLE management.thinning_runs    ENABLE ROW LEVEL SECURITY;
-ALTER TABLE management.fork_locks       ENABLE ROW LEVEL SECURITY;
+ALTER TABLE management.tree_marks   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE management.thinning_parameters    ENABLE ROW LEVEL SECURITY;
+ALTER TABLE management.plan_locks       ENABLE ROW LEVEL SECURITY;
 ALTER TABLE shared.management_events_trees ENABLE ROW LEVEL SECURITY;
 
 DO $$
@@ -455,17 +455,17 @@ BEGIN
         ('management', 'areas', 'management areas',
          'shared.is_contributor() AND created_by = auth.uid()::text',
          'shared.is_curator() OR (shared.is_contributor() AND created_by = auth.uid()::text)'),
-        ('management', 'forks', 'forks',
+        ('management', 'plans', 'plans',
          'shared.is_contributor() AND created_by = auth.uid()::text',
          'shared.is_curator() OR (shared.is_contributor() AND created_by = auth.uid()::text)'),
         ('management', 'features', 'management features',
-         'management.can_edit_fork(fork_id)', 'management.can_edit_fork(fork_id)'),
-        ('management', 'thinning_trees', 'thinning marks',
-         'management.can_edit_fork(fork_id)', 'management.can_edit_fork(fork_id)'),
-        ('management', 'thinning_runs', 'thinning runs',
-         'management.can_edit_fork(fork_id)', 'management.can_edit_fork(fork_id)'),
-        ('management', 'fork_locks', 'fork locks',
-         'management.can_edit_fork(fork_id)', 'management.can_edit_fork(fork_id)')
+         'management.can_edit_plan(plan_id)', 'management.can_edit_plan(plan_id)'),
+        ('management', 'tree_marks', 'thinning marks',
+         'management.can_edit_plan(plan_id)', 'management.can_edit_plan(plan_id)'),
+        ('management', 'thinning_parameters', 'thinning runs',
+         'management.can_edit_plan(plan_id)', 'management.can_edit_plan(plan_id)'),
+        ('management', 'plan_locks', 'plan locks',
+         'management.can_edit_plan(plan_id)', 'management.can_edit_plan(plan_id)')
     ) AS v(sch, tbl, label, ins, upd)
     LOOP
         IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = p.sch AND tablename = p.tbl
@@ -541,8 +541,8 @@ $f$;
 
 GRANT EXECUTE ON FUNCTION shared.hidden_tree_entity_ids() TO anon, authenticated, service_role;
 
-DROP POLICY IF EXISTS "Dataset access level" ON management.thinning_trees;
-CREATE POLICY "Dataset access level" ON management.thinning_trees AS RESTRICTIVE FOR SELECT
+DROP POLICY IF EXISTS "Dataset access level" ON management.tree_marks;
+CREATE POLICY "Dataset access level" ON management.tree_marks AS RESTRICTIVE FOR SELECT
     USING ((SELECT NOT shared.has_restricted_campaigns())
            OR tree_entity_id NOT IN (SELECT shared.hidden_tree_entity_ids()));
 
@@ -559,8 +559,8 @@ CREATE POLICY "Dataset access level" ON shared.management_events_trees AS RESTRI
 GRANT SELECT ON ALL TABLES IN SCHEMA management TO anon, authenticated;
 GRANT ALL    ON ALL TABLES IN SCHEMA management TO service_role;
 GRANT INSERT, UPDATE, DELETE ON TABLE
-    management.areas, management.forks, management.features,
-    management.thinning_trees, management.thinning_runs, management.fork_locks
+    management.areas, management.plans, management.features,
+    management.tree_marks, management.thinning_parameters, management.plan_locks
     TO authenticated;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA management TO authenticated, service_role;
 
@@ -570,9 +570,9 @@ GRANT ALL ON TABLE shared.management_events_trees TO service_role;
 
 
 -- -----------------------------------------------------------------------------
--- 5. Fork locks
+-- 5. Plan locks
 -- -----------------------------------------------------------------------------
--- SECURITY INVOKER, so the fork_locks policies decide who may lock. A caller
+-- SECURITY INVOKER, so the plan_locks policies decide who may lock. A caller
 -- with a user token is recorded as auth.uid(); p_user is used only without one
 -- (the Shiny app on a direct connection), so a token holder cannot pose as
 -- someone else. Parameter order as in the prototype, which the app calls.
@@ -580,82 +580,82 @@ GRANT ALL ON TABLE shared.management_events_trees TO service_role;
 -- Take the lock. One statement, so two concurrent attempts cannot both win.
 -- Taken over only when it is this session's own or stale.
 -- Returns the row when the lock is now ours, otherwise no row.
-CREATE OR REPLACE FUNCTION management.fork_lock_acquire(
-    p_fork_id    integer,
+CREATE OR REPLACE FUNCTION management.plan_lock_acquire(
+    p_plan_id    integer,
     p_user       text,
     p_session_id text,
     p_stale      interval DEFAULT interval '10 minutes'
-) RETURNS TABLE (fork_id integer, locked_by character varying, locked_at timestamptz)
+) RETURNS TABLE (plan_id integer, locked_by character varying, locked_at timestamptz)
     LANGUAGE sql
     AS $$
-    INSERT INTO management.fork_locks AS l (fork_id, locked_by, session_id)
-    VALUES (p_fork_id, COALESCE(auth.uid()::text, p_user, 'system'), p_session_id)
-    ON CONFLICT (fork_id) DO UPDATE
+    INSERT INTO management.plan_locks AS l (plan_id, locked_by, session_id)
+    VALUES (p_plan_id, COALESCE(auth.uid()::text, p_user, 'system'), p_session_id)
+    ON CONFLICT (plan_id) DO UPDATE
        SET locked_by    = EXCLUDED.locked_by,
            session_id   = EXCLUDED.session_id,
            locked_at    = now(),
            heartbeat_at = now()
      WHERE l.session_id = EXCLUDED.session_id
         OR l.heartbeat_at < now() - p_stale
-    RETURNING l.fork_id, l.locked_by, l.locked_at;
+    RETURNING l.plan_id, l.locked_by, l.locked_at;
 $$;
 
 -- Keep the lock fresh. Only the holding session; returns false otherwise.
-CREATE OR REPLACE FUNCTION management.fork_lock_heartbeat(
-    p_fork_id    integer,
+CREATE OR REPLACE FUNCTION management.plan_lock_heartbeat(
+    p_plan_id    integer,
     p_session_id text
 ) RETURNS boolean
     LANGUAGE sql
     AS $$
     WITH beat AS (
-        UPDATE management.fork_locks
+        UPDATE management.plan_locks
            SET heartbeat_at = now()
-         WHERE fork_id = p_fork_id AND session_id = p_session_id
+         WHERE plan_id = p_plan_id AND session_id = p_session_id
         RETURNING 1
     )
     SELECT count(*) > 0 FROM beat;
 $$;
 
 -- Release the lock. Only the holding session; another session's lock stays.
-CREATE OR REPLACE FUNCTION management.fork_lock_release(
-    p_fork_id    integer,
+CREATE OR REPLACE FUNCTION management.plan_lock_release(
+    p_plan_id    integer,
     p_session_id text
 ) RETURNS boolean
     LANGUAGE sql
     AS $$
     WITH released AS (
-        DELETE FROM management.fork_locks
-         WHERE fork_id = p_fork_id AND session_id = p_session_id
+        DELETE FROM management.plan_locks
+         WHERE plan_id = p_plan_id AND session_id = p_session_id
         RETURNING 1
     )
     SELECT count(*) > 0 FROM released;
 $$;
 
-REVOKE ALL ON FUNCTION management.fork_lock_acquire(integer, text, text, interval) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION management.fork_lock_heartbeat(integer, text) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION management.fork_lock_release(integer, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION management.fork_lock_acquire(integer, text, text, interval) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION management.fork_lock_heartbeat(integer, text) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION management.fork_lock_release(integer, text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION management.plan_lock_acquire(integer, text, text, interval) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION management.plan_lock_heartbeat(integer, text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION management.plan_lock_release(integer, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION management.plan_lock_acquire(integer, text, text, interval) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION management.plan_lock_heartbeat(integer, text) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION management.plan_lock_release(integer, text) TO authenticated, service_role;
 
 
 -- -----------------------------------------------------------------------------
 -- 6. Views
 -- -----------------------------------------------------------------------------
 
--- Open marks with the tree's position: its row in the fork's base variant.
--- Marks of committed forks and of trees already harvested drop out.
+-- Open marks with the tree's position: its row in the plan's base variant.
+-- Marks of committed plans and of trees already harvested drop out.
 CREATE OR REPLACE VIEW management.v_thinning_open WITH (security_invoker = on) AS
 SELECT
-    tt.fork_id,
+    tt.plan_id,
     tt.tree_entity_id,
     tt.role,
-    tt.z_tree_entity_id,
+    tt.crop_tree_entity_id,
     tt.quality_rvr,
     tt.dbh_cm,
     tt.spacing_radius_m,
     f.area_id,
-    f.description              AS fork_description,
+    f.description              AS plan_description,
     f.base_variant_id,
     t.tree_id,
     t.tree_number,
@@ -663,8 +663,8 @@ SELECT
     extensions.st_y(t.position) AS latitude,
     sp.scientific_name         AS species_scientific_name,
     l.location_name
-FROM management.thinning_trees tt
-JOIN management.forks f ON f.fork_id = tt.fork_id
+FROM management.tree_marks tt
+JOIN management.plans f ON f.plan_id = tt.plan_id
 JOIN trees.trees t ON t.tree_entity_id = tt.tree_entity_id
                   AND t.variant_id = f.base_variant_id
 LEFT JOIN trees.tree_status ts ON ts.tree_status_id = t.tree_status_id
@@ -674,24 +674,24 @@ WHERE NOT f.is_committed
   AND ts.tree_status_name IS DISTINCT FROM 'harvested';
 
 COMMENT ON VIEW management.v_thinning_open IS
-    'Marks of forks not yet applied, with the position of each tree in the fork''s base variant. Harvested trees drop out.';
+    'Marks of plans not yet applied, with the position of each tree in the plan''s base variant. Harvested trees drop out.';
 
-CREATE OR REPLACE VIEW management.v_fork_locks WITH (security_invoker = on) AS
+CREATE OR REPLACE VIEW management.v_plan_locks WITH (security_invoker = on) AS
 SELECT
-    l.fork_id,
-    f.description AS fork_description,
+    l.plan_id,
+    f.description AS plan_description,
     f.area_id,
     l.locked_by,
     l.locked_at,
     l.heartbeat_at,
     (l.heartbeat_at < now() - interval '10 minutes') AS is_stale
-FROM management.fork_locks l
-JOIN management.forks f ON f.fork_id = l.fork_id;
+FROM management.plan_locks l
+JOIN management.plans f ON f.plan_id = l.plan_id;
 
-COMMENT ON VIEW management.v_fork_locks IS
-    'Current fork locks; is_stale = heartbeat older than 10 minutes, so the lock can be taken over.';
+COMMENT ON VIEW management.v_plan_locks IS
+    'Current plan locks; is_stale = heartbeat older than 10 minutes, so the lock can be taken over.';
 
-GRANT SELECT ON management.v_thinning_open, management.v_fork_locks TO anon, authenticated, service_role;
+GRANT SELECT ON management.v_thinning_open, management.v_plan_locks TO anon, authenticated, service_role;
 
 
 -- PostgREST surface. Single-table views are auto-updatable; RLS on the base
@@ -704,86 +704,86 @@ CREATE OR REPLACE VIEW public.management_feature_types WITH (security_invoker = 
 SELECT feature_type_id, feature_type_name, description
   FROM management.feature_types;
 
-CREATE OR REPLACE VIEW public.management_forks WITH (security_invoker = on) AS
-SELECT fork_id, area_id, base_variant_id, scenario_id, description, is_committed,
+CREATE OR REPLACE VIEW public.management_plans WITH (security_invoker = on) AS
+SELECT plan_id, area_id, base_variant_id, scenario_id, description, is_committed,
        created_at, updated_at, created_by
-  FROM management.forks;
+  FROM management.plans;
 
 CREATE OR REPLACE VIEW public.management_features WITH (security_invoker = on) AS
-SELECT feature_id, fork_id, feature_type_id, skid_width_m, skid_distance_m, geom,
+SELECT feature_id, plan_id, feature_type_id, skid_width_m, skid_distance_m, geom,
        description, created_at, created_by
   FROM management.features;
 
-CREATE OR REPLACE VIEW public.thinning_trees WITH (security_invoker = on) AS
-SELECT fork_id, tree_entity_id, role, z_tree_entity_id, quality_rvr, dbh_cm, df24_group,
+CREATE OR REPLACE VIEW public.management_tree_marks WITH (security_invoker = on) AS
+SELECT plan_id, tree_entity_id, role, crop_tree_entity_id, quality_rvr, dbh_cm, df24_group,
        target_dbh_cm, spacing_radius_m, hegyi_index, hegyi_share, created_at, created_by
-  FROM management.thinning_trees;
+  FROM management.tree_marks;
 
-CREATE OR REPLACE VIEW public.thinning_runs WITH (security_invoker = on) AS
-SELECT fork_id, params, created_at, created_by
-  FROM management.thinning_runs;
+CREATE OR REPLACE VIEW public.management_thinning_parameters WITH (security_invoker = on) AS
+SELECT plan_id, params, created_at, created_by
+  FROM management.thinning_parameters;
 
-CREATE OR REPLACE VIEW public.thinning_open WITH (security_invoker = on) AS
+CREATE OR REPLACE VIEW public.management_thinning_open WITH (security_invoker = on) AS
 SELECT * FROM management.v_thinning_open;
 
-CREATE OR REPLACE VIEW public.fork_locks WITH (security_invoker = on) AS
-SELECT * FROM management.v_fork_locks;
+CREATE OR REPLACE VIEW public.management_plan_locks WITH (security_invoker = on) AS
+SELECT * FROM management.v_plan_locks;
 
 CREATE OR REPLACE VIEW public.management_events_trees WITH (security_invoker = on) AS
-SELECT management_event_id, tree_id, harvest_cause, fork_id, notes
+SELECT management_event_id, tree_id, harvest_cause, plan_id, notes
   FROM shared.management_events_trees;
 
 COMMENT ON VIEW public.management_areas IS 'Management areas (management.areas).';
 COMMENT ON VIEW public.management_feature_types IS 'Kinds of drawn features (management.feature_types).';
-COMMENT ON VIEW public.management_forks IS 'Planning variants of management areas (management.forks).';
-COMMENT ON VIEW public.management_features IS 'Features drawn in a fork (management.features).';
-COMMENT ON VIEW public.thinning_trees IS 'Crop-tree and removal marks per fork (management.thinning_trees).';
-COMMENT ON VIEW public.thinning_runs IS 'Thinning run parameters per fork (management.thinning_runs).';
-COMMENT ON VIEW public.thinning_open IS 'Open marks with tree positions (management.v_thinning_open). Read-only.';
-COMMENT ON VIEW public.fork_locks IS 'Current fork locks (management.v_fork_locks). Read-only; lock through the fork_lock_* functions.';
+COMMENT ON VIEW public.management_plans IS 'Planning variants of management areas (management.plans).';
+COMMENT ON VIEW public.management_features IS 'Features drawn in a plan (management.features).';
+COMMENT ON VIEW public.management_tree_marks IS 'Crop-tree and removal marks per plan (management.tree_marks).';
+COMMENT ON VIEW public.management_thinning_parameters IS 'Thinning run parameters per plan (management.thinning_parameters).';
+COMMENT ON VIEW public.management_thinning_open IS 'Open marks with tree positions (management.v_thinning_open). Read-only.';
+COMMENT ON VIEW public.management_plan_locks IS 'Current plan locks (management.v_plan_locks). Read-only; lock through the plan_lock_* functions.';
 COMMENT ON VIEW public.management_events_trees IS 'Trees affected by management events (shared.management_events_trees).';
 
 -- Locks are written through the functions only; the read-only views get no
 -- write grants.
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.thinning_open, public.fork_locks FROM anon, authenticated;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.management_thinning_open, public.management_plan_locks FROM anon, authenticated;
 GRANT SELECT ON
-    public.management_areas, public.management_feature_types, public.management_forks,
-    public.management_features, public.thinning_trees, public.thinning_runs,
-    public.thinning_open, public.fork_locks, public.management_events_trees
+    public.management_areas, public.management_feature_types, public.management_plans,
+    public.management_features, public.management_tree_marks, public.management_thinning_parameters,
+    public.management_thinning_open, public.management_plan_locks, public.management_events_trees
     TO anon, authenticated, service_role;
 GRANT INSERT, UPDATE, DELETE ON
-    public.management_areas, public.management_forks, public.management_features,
-    public.thinning_trees, public.thinning_runs, public.management_events_trees
+    public.management_areas, public.management_plans, public.management_features,
+    public.management_tree_marks, public.management_thinning_parameters, public.management_events_trees
     TO authenticated;
 GRANT ALL ON
-    public.management_areas, public.management_feature_types, public.management_forks,
-    public.management_features, public.thinning_trees, public.thinning_runs,
+    public.management_areas, public.management_feature_types, public.management_plans,
+    public.management_features, public.management_tree_marks, public.management_thinning_parameters,
     public.management_events_trees
     TO service_role;
 
 
--- RPC wrappers in public for PostgREST (/rest/v1/rpc/fork_lock_acquire ...).
-CREATE OR REPLACE FUNCTION public.fork_lock_acquire(
-    p_fork_id    integer,
+-- RPC wrappers in public for PostgREST (/rest/v1/rpc/plan_lock_acquire ...).
+CREATE OR REPLACE FUNCTION public.plan_lock_acquire(
+    p_plan_id    integer,
     p_session_id text,
     p_stale      interval DEFAULT interval '10 minutes'
-) RETURNS TABLE (fork_id integer, locked_by character varying, locked_at timestamptz)
+) RETURNS TABLE (plan_id integer, locked_by character varying, locked_at timestamptz)
     LANGUAGE sql
-    AS $$ SELECT * FROM management.fork_lock_acquire(p_fork_id, NULL, p_session_id, p_stale); $$;
+    AS $$ SELECT * FROM management.plan_lock_acquire(p_plan_id, NULL, p_session_id, p_stale); $$;
 
-CREATE OR REPLACE FUNCTION public.fork_lock_heartbeat(p_fork_id integer, p_session_id text)
+CREATE OR REPLACE FUNCTION public.plan_lock_heartbeat(p_plan_id integer, p_session_id text)
     RETURNS boolean
     LANGUAGE sql
-    AS $$ SELECT management.fork_lock_heartbeat(p_fork_id, p_session_id); $$;
+    AS $$ SELECT management.plan_lock_heartbeat(p_plan_id, p_session_id); $$;
 
-CREATE OR REPLACE FUNCTION public.fork_lock_release(p_fork_id integer, p_session_id text)
+CREATE OR REPLACE FUNCTION public.plan_lock_release(p_plan_id integer, p_session_id text)
     RETURNS boolean
     LANGUAGE sql
-    AS $$ SELECT management.fork_lock_release(p_fork_id, p_session_id); $$;
+    AS $$ SELECT management.plan_lock_release(p_plan_id, p_session_id); $$;
 
-REVOKE ALL ON FUNCTION public.fork_lock_acquire(integer, text, interval) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.fork_lock_heartbeat(integer, text) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.fork_lock_release(integer, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.fork_lock_acquire(integer, text, interval) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.fork_lock_heartbeat(integer, text) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.fork_lock_release(integer, text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.plan_lock_acquire(integer, text, interval) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.plan_lock_heartbeat(integer, text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.plan_lock_release(integer, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.plan_lock_acquire(integer, text, interval) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.plan_lock_heartbeat(integer, text) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.plan_lock_release(integer, text) TO authenticated, service_role;

@@ -7,7 +7,7 @@
 -- display names for the user ids that created_by now holds
 -- =============================================================================
 -- shared.audit_log records UPDATEs of selected columns, one row per field.
--- Planning data is mostly INSERTed and DELETEd (a fork's features are
+-- Planning data is mostly INSERTed and DELETEd (a plan's features are
 -- replaced on save) and carries geometries, so a field-wise trail would be
 -- both incomplete and huge. Here one audit_log row per changed ROW:
 --
@@ -18,9 +18,9 @@
 --                CHECK on audit_log allows; field '*' = the whole row)
 --   user_id      auth.uid(), change_reason app.change_reason, as before
 --
--- linked through shared.audit_log_management (table, key, fork, area), like
+-- linked through shared.audit_log_management (table, key, plan, area), like
 -- the existing audit_log_<table> link tables. An UPDATE that changes nothing
--- but updated_at / heartbeat columns is not recorded. management.fork_locks is
+-- but updated_at / heartbeat columns is not recorded. management.plan_locks is
 -- left out on purpose: a lock is a heartbeat, not a planning decision.
 --
 -- created_by in management.* is auth.uid() since 87 (shared.set_created_by).
@@ -74,10 +74,10 @@ CREATE TABLE IF NOT EXISTS shared.audit_log_management (
                   REFERENCES shared.audit_log (audit_log_id) ON DELETE CASCADE,
     table_name    text NOT NULL,
     record_key    text NOT NULL,
-    fork_id       integer,
+    plan_id       integer,
     area_id       integer
 );
-CREATE INDEX IF NOT EXISTS idx_audit_log_management_fork ON shared.audit_log_management (fork_id);
+CREATE INDEX IF NOT EXISTS idx_audit_log_management_plan ON shared.audit_log_management (plan_id);
 CREATE INDEX IF NOT EXISTS idx_audit_log_management_area ON shared.audit_log_management (area_id);
 CREATE INDEX IF NOT EXISTS idx_audit_log_management_key  ON shared.audit_log_management (table_name, record_key);
 
@@ -112,9 +112,9 @@ BEGIN
             inet_client_addr())
     RETURNING audit_log_id INTO v_id;
 
-    INSERT INTO shared.audit_log_management (audit_log_id, table_name, record_key, fork_id, area_id)
+    INSERT INTO shared.audit_log_management (audit_log_id, table_name, record_key, plan_id, area_id)
     VALUES (v_id, TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME, COALESCE(v_key, ''),
-            (v_row ->> 'fork_id')::integer, (v_row ->> 'area_id')::integer);
+            (v_row ->> 'plan_id')::integer, (v_row ->> 'area_id')::integer);
     RETURN NULL;
 END;
 $$;
@@ -128,10 +128,10 @@ DECLARE
 BEGIN
     FOR t IN SELECT * FROM (VALUES
         ('management', 'areas',                   'area_id'),
-        ('management', 'forks',                   'fork_id'),
+        ('management', 'plans',                   'plan_id'),
         ('management', 'features',                'feature_id'),
-        ('management', 'thinning_trees',          'fork_id, tree_entity_id'),
-        ('management', 'thinning_runs',           'fork_id'),
+        ('management', 'tree_marks',          'plan_id, tree_entity_id'),
+        ('management', 'thinning_parameters',           'plan_id'),
         ('shared',     'management_events',       'management_event_id'),
         ('shared',     'management_events_trees', 'management_event_id, tree_id')
     ) AS v(sch, tbl, pk) LOOP
