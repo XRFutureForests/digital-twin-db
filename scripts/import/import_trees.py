@@ -488,7 +488,7 @@ def import_trees(df, variant_name, dry_run=False, append=False, campaign=None, a
     if match_locations:
         obs_rows = [
             (v[0], row_campaign[i], v[10], v[16], v[23], v[12] if v[12] and 0 < v[12] <= 200 else None, v[6],
-             json.dumps({"source": "import_trees.py", "row": i}))
+             json.dumps({"source": "import_trees.py", "row": i, "tree_number": v[2]}))  # breaks same-spot ties
             for i, v in enumerate(tree_values) if v[0] in match_locations
         ]
         returned = execute_values(

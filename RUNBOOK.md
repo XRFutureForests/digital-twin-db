@@ -97,9 +97,10 @@ number that does not exist at the row's site, stops the import.
 
 The dry run prints these counts and rolls everything back. The first import at a site with no
 trees has nothing to match against and needs no campaign; that is the rebuild order above.
-Re-importing the ECOSENSE inventory CSV into `baseline_2025` matches 1,451 of 1,495 rows to their
-own tree, none to another, and holds back 44: trees standing on the same spot as another
-(38 share exact coordinates), which position and DBH cannot tell apart.
+Trees on the same spot as another (multi-stem clumps) are told apart by `TreeNumber` and
+`SpeciesID`, so keep both in the CSV. Re-importing the ECOSENSE inventory CSV into `baseline_2025`
+matches all 1,495 rows to their own tree and adds nothing; without tree numbers and species,
+44 of them (38 share exact coordinates with another tree) would be held back.
 
 Preparing your own CSV — column mapping, coordinate transform, unit conversion, species
 lookup, with worked Python and R examples:

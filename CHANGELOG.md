@@ -15,6 +15,10 @@ Added:
   median offset between the datasets removed first. `trees.record_observation_matches()` stores
   the outcome in `trees.entity_matches` and gives new observations a fresh `tree_entity_id`.
   Process "Tree matching on import" v1.
+- Tie-break for trees on the same spot: among equally close compatible trees, the single one
+  agreeing on tree number, then species, is matched (from both sides; never a veto, never two
+  matches on one tree). `import_trees.py` passes the tree number along. The ECOSENSE inventory
+  now re-matches 1,495 of 1,495 rows to their own tree (1,451 without the tie-break).
 
 Changed:
 - `scripts/import/import_trees.py` matches every row against the trees already at its site:
