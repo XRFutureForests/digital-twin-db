@@ -89,8 +89,14 @@ location's projected CRS against the current trees there (`trees.v_trees_latest`
 3. `matched` only when the two are each other's nearest partner, the DBH ratio (observation /
    tree) is within 0.7–1.4 (without a DBH on both: the height ratio within 0.8–1.25; without
    either: position alone), and no other compatible tree or observation is within 0.5 m of that
-   distance. Otherwise `ambiguous`: the candidate is named in the decision's notes and nothing
-   is linked until a curator decides.
+   distance.
+4. Tie-break (2026-12-02): a pair that would be ambiguous is matched when, among the compatible
+   trees within 0.5 m of the nearest one, exactly one agrees best on tree number
+   (`source_attributes->>'tree_number'` against `trees.tree_number`) and then species
+   (`taxon_id`), and seen from that tree the observation is likewise the only best one. Agreement
+   only breaks ties; a different number or species never vetoes a match. Otherwise `ambiguous`:
+   the candidate is named in the decision's notes and nothing is linked until a curator decides.
+   A tree never gets two matches.
 
 `scripts/import/import_trees.py` and `import_tls_observations.py` use it (RUNBOOK §3, "Matching").
 `score` is 1 − distance / 1.0 m. Thresholds are parameters of both functions and are written
