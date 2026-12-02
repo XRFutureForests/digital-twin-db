@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Tree matching on import** (XRFF-728)
+
+Added:
+- `trees.match_observations()` decides which existing tree entity an imported observation is
+  (`matched`, `new`, `ambiguous`): mutual nearest tree within 1.0 m in the location's projected
+  CRS, DBH ratio 0.7–1.4 (height ratio 0.8–1.25 without a DBH), no competitor within 0.5 m,
+  median offset between the datasets removed first. `trees.record_observation_matches()` stores
+  the outcome in `trees.entity_matches` and gives new observations a fresh `tree_entity_id`.
+  Process "Tree matching on import" v1.
+
+Changed:
+- `scripts/import/import_tls_observations.py` leaves the decisions to
+  `record_observation_matches()` instead of copying lidar-to-unreal's outcome; on the ECOSENSE
+  TLS scan the result is the same 1,057 matches plus one whose field DBH has since been corrected.
+
 **Forest management planning** (from the planning app's `forest_management` branch)
 
 Added:
