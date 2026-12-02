@@ -41,6 +41,9 @@ Added:
   `imagery.deadwood_polygons`; `trees.trees.quality_rvr` (inherited by a new version of a tree)
   and `crown_poly`; views for the planning app (`trees.v_trees_full`, `v_trees_geojson`,
   `shared.v_locations_overview`, `public.orthophotos`, ...).
+- Database role `planning_app` for the planning app: it may only switch to `anon` or
+  `authenticated` (with the user's JWT claims), never to `service_role`, and holds no rights of
+  its own. Created without a login; each host sets a password (RUNBOOK).
 
 Changed:
 - `shared.refresh_all_lookups()` also refreshes `management.feature_types`; the CSV is baked into
