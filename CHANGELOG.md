@@ -17,6 +17,11 @@ Added:
   Process "Tree matching on import" v1.
 
 Changed:
+- `scripts/import/import_trees.py` matches every row against the trees already at its site:
+  rows become observations of their campaign (`CampaignID` or the new `--campaign`, required
+  where the site has trees), matched rows keep the existing `tree_entity_id`, rows already in the
+  target variant are skipped (a repeated import adds nothing), ambiguous rows are held back
+  unless `--ambiguous-as-new`. `--dry-run` now runs the matching and rolls back.
 - `scripts/import/import_tls_observations.py` leaves the decisions to
   `record_observation_matches()` instead of copying lidar-to-unreal's outcome; on the ECOSENSE
   TLS scan the result is the same 1,057 matches plus one whose field DBH has since been corrected.
