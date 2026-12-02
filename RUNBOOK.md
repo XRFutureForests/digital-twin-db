@@ -76,10 +76,30 @@ docker exec -i dftdb-db psql -U supabase_admin -d postgres < scripts/seed/mathis
 python scripts/import/import_trees.py data/imports/ecosense_trees_import.csv --variant baseline_2025   # 1,495 trees
 python scripts/import/import_trees.py data/imports/mathisle_trees_import.csv --variant baseline_2025   # 730 trees
 python scripts/import/import_trees.py <csv> --variant baseline_2025 --dry-run                         # validate only
+
+# a site that already has trees: every row is matched against them (XRFF-728)
+python scripts/import/import_trees.py <csv> --variant <name> --campaign <campaign_name> --dry-run   # shows the matching
 ```
 
 The tree's scenario and variant type follow from the variant. A missing coordinate, or a plot
 number that does not exist at the row's site, stops the import.
+
+**Matching.** Where the site already has trees, each row becomes an observation of its campaign
+(column `CampaignID`, or `--campaign` for rows without one; required there) and
+`trees.record_observation_matches()` decides it
+([docs/variant-scenario-model.md](docs/variant-scenario-model.md#observations-and-re-identification)):
+
+| Decision | What the import does |
+|---|---|
+| matched | the tree row keeps the existing `tree_entity_id`; if that tree is already in the target variant, the row is skipped, so importing the same file twice adds nothing |
+| new | a tree row with a fresh `tree_entity_id` |
+| ambiguous | held back; review with `GET /rest/v1/current_entity_matches?decision=eq.ambiguous`. `--ambiguous-as-new` imports them as new trees and records that decision |
+
+The dry run prints these counts and rolls everything back. The first import at a site with no
+trees has nothing to match against and needs no campaign; that is the rebuild order above.
+Re-importing the ECOSENSE inventory CSV into `baseline_2025` matches 1,451 of 1,495 rows to their
+own tree, none to another, and holds back 44: trees standing on the same spot as another
+(38 share exact coordinates), which position and DBH cannot tell apart.
 
 Preparing your own CSV — column mapping, coordinate transform, unit conversion, species
 lookup, with worked Python and R examples:

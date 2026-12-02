@@ -92,6 +92,7 @@ location's projected CRS against the current trees there (`trees.v_trees_latest`
    distance. Otherwise `ambiguous`: the candidate is named in the decision's notes and nothing
    is linked until a curator decides.
 
+`scripts/import/import_trees.py` and `import_tls_observations.py` use it (RUNBOOK §3, "Matching").
 `score` is 1 − distance / 1.0 m. Thresholds are parameters of both functions and are written
 into each decision's notes; the method is the `shared.processes` row "Tree matching on import"
 v1. A rerun keeps unchanged decisions and supersedes changed ones. `match_observations()` alone

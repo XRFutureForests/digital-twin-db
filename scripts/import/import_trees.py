@@ -14,7 +14,18 @@ seeds in scripts/seed/ create the measured one). The tree's scenario and
 variant type follow from the variant.
 
 A variant that already has trees is refused unless --append says the rows are
-new trees: trees have no natural key, so a repeated import would duplicate them.
+new trees.
+
+Every row is checked against the trees already at its site (XRFF-728, owner
+decision 2026-12-01): it is loaded as an observation of its campaign and
+trees.record_observation_matches() decides matched / new / ambiguous (rule:
+docs/variant-scenario-model.md, "How a decision is made"). A matched row keeps
+the existing tree's tree_entity_id; a row whose tree is already in the target
+variant is skipped, so a repeated import adds nothing; a new row gets a fresh
+entity; an ambiguous row is held back for review unless --ambiguous-as-new.
+Matching needs a campaign (column CampaignID or --campaign); only the first
+import at a site with no trees yet may go without one, since there is nothing
+to match against. --dry-run shows the outcome and rolls everything back.
 
 Examples:
     python import_trees.py ../../data/imports/mathisle_trees_import.csv --variant baseline_2025
@@ -23,6 +34,7 @@ Examples:
 """
 
 import argparse
+import json
 import logging
 import sys
 import time
@@ -86,6 +98,7 @@ REQUIRED_COLUMNS = ["LocationID", "Latitude", "Longitude"]
 EXTRA_COLUMNS = ["Easting_32632", "Northing_32632", "ScenarioName"]
 
 CREATED_BY = "import_trees"
+DECIDED_BY = "import_trees.py (trees.record_observation_matches, XRFF-728)"
 
 
 
@@ -249,7 +262,7 @@ def clean(val):
     return val
 
 
-def import_trees(df, variant_name, dry_run=False, append=False):
+def import_trees(df, variant_name, dry_run=False, append=False, campaign=None, ambiguous_as_new=False):
     """Import tree data from a validated DataFrame."""
     conn = get_db_connection()
     cur = conn.cursor()
@@ -439,12 +452,103 @@ def import_trees(df, variant_name, dry_run=False, append=False):
 
     print(f"  Prepared {len(tree_values)} trees for import")
 
-    if dry_run:
-        print("\n  [DRY RUN] No data inserted.")
-        with_dbh = sum(1 for v in tree_values if v[23] is not None)
-        print(
-            f"  Would insert {len(tree_values)} trees and {with_dbh} stem measurements"
+    # --- Match every row against the trees already at its site (XRFF-728) ---
+    campaign_id = None
+    if campaign:
+        cur.execute("SELECT campaign_id FROM shared.campaigns WHERE campaign_name = %s", (campaign,))
+        found = cur.fetchone()
+        if found is None:
+            conn.close()
+            raise SystemExit(f"Campaign '{campaign}' not found in shared.campaigns")
+        campaign_id = found[0]
+    row_campaign = [v[3] if v[3] is not None else campaign_id for v in tree_values]
+    row_location = [v[0] for v in tree_values]
+
+    match_locations = []
+    for loc_id in sorted(set(row_location)):
+        cur.execute("SELECT EXISTS (SELECT 1 FROM trees.v_trees_latest WHERE location_id = %s)", (loc_id,))
+        has_trees = cur.fetchone()[0]
+        lacks_campaign = any(c is None for c, loc in zip(row_campaign, row_location) if loc == loc_id)
+        if has_trees and lacks_campaign:
+            conn.close()
+            raise SystemExit(
+                f"LocationID={loc_id} already has trees, so every row must be matched against them, "
+                "which needs a campaign: fill CampaignID or pass --campaign <name>."
+            )
+        if lacks_campaign:
+            print(f"  LocationID={loc_id}: no trees there yet and no campaign: nothing to match, all rows new")
+        else:
+            match_locations.append(loc_id)
+
+    entities = [None] * len(tree_values)  # None = a fresh entity (the column default)
+    keep = [True] * len(tree_values)
+    observation_of = {}  # row index -> observation_id
+    outcome = {"matched": 0, "new": 0, "ambiguous": 0, "skipped (already in the variant)": 0,
+               "held back (ambiguous)": 0, "ambiguous imported as new": 0}
+    if match_locations:
+        obs_rows = [
+            (v[0], row_campaign[i], v[10], v[16], v[23], v[12] if v[12] and 0 < v[12] <= 200 else None, v[6],
+             json.dumps({"source": "import_trees.py", "row": i}))
+            for i, v in enumerate(tree_values) if v[0] in match_locations
+        ]
+        returned = execute_values(
+            cur,
+            """INSERT INTO trees.observations (location_id, campaign_id, observed_on, position, dbh_cm,
+                                              height_m, taxon_id, source_attributes)
+               VALUES %s RETURNING observation_id, (source_attributes ->> 'row')::int""",
+            obs_rows,
+            template="(%s, %s, %s::date, ST_GeomFromText(%s, 4326), %s, %s, %s, %s::jsonb)",
+            fetch=True,
         )
+        observation_of = {row: obs for obs, row in returned}
+        cur.execute(
+            "SELECT tree_entity_id FROM trees.trees WHERE variant_id = ANY(%s)", (list(variant_map.values()),)
+        )
+        in_variant = {str(r[0]) for r in cur.fetchall()}
+        row_of = {obs: row for row, obs in observation_of.items()}
+        for loc_id in match_locations:
+            ids = [obs for row, obs in observation_of.items() if row_location[row] == loc_id]
+            cur.execute(
+                "SELECT observation_id, tree_entity_id::text, decision, entity_match_id "
+                "FROM trees.record_observation_matches(%s::bigint[], NULL, %s)",
+                (ids, DECIDED_BY),
+            )
+            for obs, entity, decision, match_id in cur.fetchall():
+                row = row_of[obs]
+                outcome[decision] += 1
+                if decision == "ambiguous":
+                    if not ambiguous_as_new:
+                        keep[row] = False
+                        outcome["held back (ambiguous)"] += 1
+                        continue
+                    cur.execute(
+                        """INSERT INTO trees.entity_matches (observation_id, tree_entity_id, decision, method,
+                                                             decided_by, supersedes_entity_match_id, notes)
+                           VALUES (%s, gen_random_uuid(), 'new', 'spatial', %s, %s,
+                                   'ambiguous match imported as a new tree (--ambiguous-as-new)')
+                           RETURNING tree_entity_id::text""",
+                        (obs, DECIDED_BY + " --ambiguous-as-new", match_id),
+                    )
+                    entity = cur.fetchone()[0]
+                    outcome["ambiguous imported as new"] += 1
+                elif decision == "matched" and entity in in_variant:
+                    keep[row] = False
+                    outcome["skipped (already in the variant)"] += 1
+                    continue
+                entities[row] = entity
+        print("  Matching against the trees already there:")
+        for label, n in outcome.items():
+            if n:
+                print(f"    {label:<34} {n:>6}")
+
+    rows = [i for i in range(len(tree_values)) if keep[i]]
+    with_dbh = sum(1 for i in rows if tree_values[i][23] is not None)
+    print(f"  {'Would insert' if dry_run else 'Inserting'} {len(rows)} trees and {with_dbh} stem measurements")
+    if not rows:
+        if dry_run:
+            conn.rollback()
+        else:
+            conn.commit()
         conn.close()
         return
 
@@ -456,28 +560,28 @@ def import_trees(df, variant_name, dry_run=False, append=False):
             measurement_date, data_source_type_id,
             height_m, height_source, crown_width_m, crown_base_height_m,
             position, position_original, source_crs,
-            age_years, health_score, field_notes, created_by
+            age_years, health_score, field_notes, created_by, tree_entity_id
         )
         VALUES %s
         RETURNING tree_id
     """
 
-    # Template: 23 tree columns (excluding the 3 stem columns at the end)
+    # Template: 23 tree columns plus the entity (the 3 stem columns are used after)
+    entity_sql = "COALESCE(%s::uuid, gen_random_uuid())"
     if has_position_original:
         template = (
             "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
             "ST_GeomFromText(%s, 4326), ST_GeomFromText(%s, 32632), "
-            "%s, %s, %s, %s, %s)"
+            f"%s, %s, %s, %s, %s, {entity_sql})"
         )
     else:
         template = (
             "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
             "ST_GeomFromText(%s, 4326), %s, "
-            "%s, %s, %s, %s, %s)"
+            f"%s, %s, %s, %s, %s, {entity_sql})"
         )
 
-    # Extract only the tree columns (first 23) for insertion
-    tree_only = [v[:23] for v in tree_values]
+    tree_only = [tree_values[i][:23] + (entities[i],) for i in rows]
 
     tree_ids = execute_values(
         cur,
@@ -488,9 +592,19 @@ def import_trees(df, variant_name, dry_run=False, append=False):
     )
     print(f"  Inserted {len(tree_ids)} trees")
 
+    # Field observations point at the tree row they produced
+    links = [(tree_id, observation_of[i]) for (tree_id,), i in zip(tree_ids, rows) if i in observation_of]
+    if links:
+        execute_values(
+            cur,
+            "UPDATE trees.observations o SET tree_id = v.tree_id FROM (VALUES %s) v (tree_id, observation_id) "
+            "WHERE o.observation_id = v.observation_id",
+            links,
+        )
+
     # Insert stems for trees with DBH
     stems = []
-    for i, (tree_id,) in enumerate(tree_ids):
+    for (tree_id,), i in zip(tree_ids, rows):
         dbh_cm = tree_values[i][23]
         taper_type_id = tree_values[i][24]
         straightness_type_id = tree_values[i][25]
@@ -507,8 +621,12 @@ def import_trees(df, variant_name, dry_run=False, append=False):
     else:
         print("  No DBH measurements to insert")
 
-    # One commit for trees and stems, so a failed stem insert leaves nothing behind.
-    conn.commit()
+    if dry_run:
+        conn.rollback()
+        print("\n  [DRY RUN] Rolled back: nothing was written.")
+    else:
+        # One commit for observations, decisions, trees and stems.
+        conn.commit()
     conn.close()
 
 
@@ -569,6 +687,15 @@ def main():
         "--append",
         action="store_true",
         help="Import into locations that already have trees (the rows must be new trees)",
+    )
+    parser.add_argument(
+        "--campaign",
+        help="Campaign name for rows without a CampaignID; needed wherever the site already has trees",
+    )
+    parser.add_argument(
+        "--ambiguous-as-new",
+        action="store_true",
+        help="Import rows whose match is ambiguous as new trees instead of holding them back",
     )
     parser.add_argument(
         "--profile", action="store_true", help="Print per-stage timing report"
@@ -644,7 +771,8 @@ def main():
         print("\nImporting trees...")
 
     with track("insert_rows"):
-        import_trees(df, args.variant, dry_run=args.dry_run, append=args.append)
+        import_trees(df, args.variant, dry_run=args.dry_run, append=args.append,
+                     campaign=args.campaign, ambiguous_as_new=args.ambiguous_as_new)
 
     # Final verification
     if not args.dry_run:
