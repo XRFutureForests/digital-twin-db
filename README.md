@@ -74,18 +74,23 @@ Model, query patterns and examples: [docs/variant-scenario-model.md](docs/varian
 Details: [docs/derived-value-provenance.md](docs/derived-value-provenance.md),
 [docs/run-provenance.md](docs/run-provenance.md).
 
-### Seven schemas
+### Ten schemas
 
 | Schema | Holds |
 |--------|-------|
-| `shared` | locations, plots, sampling_designs, inclusion_rules and strata, scenarios, management_regimes, climate_pathways, variants, variant_types, species, campaigns, soil_types, climate_zones, management_events, disturbance_events, processes and process_parameters, attribute_provenance, processing_jobs, audit_log, account_events |
-| `trees` | trees (persistent `tree_entity_id`), stems, observations + entity_matches (re-identification across campaigns), phenology_observations, growth_simulations + simulation_runs, qsms + qsm_cylinders, tree_part_types + tree_graph_edges, roots, crown_foliage_profiles, tree_status and classification tables |
+| `shared` | locations, plots, sampling_designs, inclusion_rules and strata, scenarios, management_regimes, climate_pathways, variants, variant_types, taxa, campaigns, teams, soil_types, climate_zones, management_events, disturbance_events, processes and process_parameters, attribute_provenance, processing_jobs, audit_log, account_events |
+| `trees` | trees (persistent `tree_entity_id`), stems, tree_changes (harvests and corrections laid over the newest measurement), observations + entity_matches (re-identification across campaigns), phenology_observations, growth_simulations + simulation_runs, qsms + qsm_cylinders, tree_part_types + tree_graph_edges, roots, crown_foliage_profiles, microhabitats, tree_status and classification tables |
+| `management` | forest management planning: areas, alternative plans per area (skid roads, crop-tree and removal marks, thinning parameters), plan locks; applying a plan records the harvest and writes a post-harvest variant |
+| `field` | tree_surveys: field surveys (QField), merged three-way against tree_changes |
 | `point_clouds` | point_clouds (file paths, processing status and lineage), scanner_types, scanners |
 | `sensor` | sensors, sensor_types, units, sensor_readings, sensor_tree_links |
 | `environments` | environments: temperature, humidity, soil moisture, nutrients, from sensors, manual entry or models |
-| `imagery` | images with spatial metadata and camera parameters |
-| `forest_floor` | deadwood, ground_vegetation: plot-level surveys, not tied to a tree |
+| `imagery` | images with spatial metadata and camera parameters; orthophotos (catalog of tiled GeoTIFFs), ortho_analyses and deadwood_polygons |
+| `forest_floor` | deadwood, ground_vegetation, regeneration: plot-level surveys, not tied to a tree |
+| `biodiversity` | site_checklists: species lists per site |
 
+How they connect, tree history and management planning:
+[docs/database-overview.md](docs/database-overview.md).
 Every table and column: [docs/database-dictionary.md](docs/database-dictionary.md) (generated
 from the database). The QSM, part-type, graph-edge, root and crown-profile tables follow the
 CityGML-conformant tree model of Ambarwari et al. (2024):
@@ -93,7 +98,7 @@ CityGML-conformant tree model of Ambarwari et al. (2024):
 
 ### API and access
 
-The domain tables live in the seven schemas; the `public` schema holds only views, and
+The domain tables live in the ten schemas; the `public` schema holds only views, and
 PostgREST serves each of them as `/rest/v1/<view>`. There are pass-through views over single
 tables (`trees`, `stems`, `sensors`, `species`, …), composite views (`variants`,
 `growth_simulations`, `job_status`), and flat `ue_*` views (`ue_trees`, `ue_sensors`,

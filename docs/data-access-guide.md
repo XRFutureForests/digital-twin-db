@@ -280,7 +280,10 @@ trees, sensors, point clouds or images a `campaign_id` and they follow the campa
    internet), signed in or not, role, teams.
 
 Data without a campaign stays public. The dashboards read as `dashboard_reader`, which sees what
-an anonymous caller from outside sees, so restricted datasets never appear there.
+an anonymous caller from outside sees, so restricted datasets never appear there. The planning
+app connects as `planning_app` and switches per session to `anon` or, after the user's login,
+to `authenticated` with that user's claims, so each user sees and edits exactly what the API
+would allow them (RUNBOOK, "The planning app's database role").
 
 ## Permissions summary
 
