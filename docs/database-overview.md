@@ -5,24 +5,28 @@ generated [database-dictionary.md](database-dictionary.md); the location → sce
 model in detail is in [variant-scenario-model.md](variant-scenario-model.md). Background on the
 design choices is in the knowledge hub, `03-DATA-TIER/digital-twin-database`.
 
-**Last Updated:** 2026-10-30
+**Last Updated:** 2026-12-02
 
 ---
 
-## The seven schemas
+## The ten schemas
 
-72 base tables across seven domain schemas, plus `public`, which holds the REST API: one view
+99 base tables across ten domain schemas, plus `public`, which holds the REST API: one view
 per table that the API exposes, the `ue_*` views for Unreal Engine, and the RPC functions.
+(`topology` is PostGIS's own schema, not part of the model.)
 
 | Schema | Tables | Holds |
 |---|---:|---|
-| `shared` | 31 | Locations, plots, scenarios (`management_regimes` × `climate_pathways`), `variants`, `variant_types`, species, campaigns, management and disturbance events, processes and their parameters, `attribute_provenance`, `processing_jobs`, `audit_log` and its junction tables, `account_events`, `lookup_registry`, soil and climate lookups |
-| `trees` | 29 | `trees` (one row per tree per variant), `stems`, `phenology_observations`, `growth_simulations` + `simulation_runs` (SILVA output), `qsms` + `qsm_cylinders`, `tree_part_types`, `tree_graph_edges`, `roots` + `root_system_types`, `crown_foliage_profiles`, `tree_status`, `data_source_types`, morphology and crown classification lookups |
+| `shared` | 39 | Locations, plots, sampling designs, strata, scenarios (`management_regimes` × `climate_pathways`), `variants`, `variant_types`, `taxa`, campaigns, management and disturbance events, processes and their parameters, `attribute_provenance`, `processing_jobs`, `audit_log` and its junction tables, `account_events`, teams, `lookup_registry`, soil and climate lookups |
+| `trees` | 35 | `trees` (one row per tree per variant), `stems`, `tree_changes` (changes laid over the newest measurement), `observations` + `entity_matches` (re-identification across campaigns), `phenology_observations`, `growth_simulations` + `simulation_runs` (SILVA output), `qsms` + `qsm_cylinders`, `tree_part_types`, `tree_graph_edges`, `roots`, `crown_foliage_profiles`, `microhabitats` + their types, `tree_status`, `data_source_types`, morphology and crown classification lookups |
+| `management` | 7 | Forest management planning: `areas`, `plans` (alternative plans per area), `features` (skid roads and other drawn features), `feature_types`, `tree_marks` (crop trees and removals), `thinning_parameters`, `plan_locks` |
+| `field` | 1 | `tree_surveys`: tree records surveyed in the field (QField), merged against `trees.tree_changes` |
 | `sensor` | 5 | `sensors`, `sensor_readings`, `sensor_types`, `units`, `sensor_tree_links` |
 | `environments` | 1 | `environments`: climate and soil values per location, scenario and period |
 | `point_clouds` | 3 | `point_clouds` (file references and processing lineage), `scanners`, `scanner_types` |
-| `imagery` | 1 | `images` with position and camera orientation |
-| `forest_floor` | 2 | `deadwood`, `ground_vegetation`: plot-level surveys, not tied to one tree |
+| `imagery` | 4 | `images` with position and camera orientation; `orthophotos` (a catalog of Cloud Optimized GeoTIFFs served as tiles), `ortho_analyses` and `deadwood_polygons` (segmentation results per orthophoto) |
+| `forest_floor` | 3 | `deadwood`, `ground_vegetation`, `regeneration`: plot-level surveys, not tied to one tree |
+| `biodiversity` | 1 | `site_checklists`: species lists per site (GBIF) |
 
 All names are lowercase snake_case. Tables and columns carry `COMMENT ON` descriptions, which
 the dictionary reproduces.
@@ -44,7 +48,7 @@ flowchart LR
         scn["scenarios"]
         var["variants"]
         vty["variant_types"]
-        spc["species"]
+        spc["taxa"]
     end
     subgraph TR["trees"]
         tre["trees"]
@@ -69,6 +73,13 @@ flowchart LR
         dwd["deadwood"]
         gveg["ground_vegetation"]
     end
+    subgraph MG["management"]
+        ara["areas"]
+        pln["plans"]
+        mrk["tree_marks"]
+        fea["features"]
+    end
+    tch["trees.tree_changes"]
 
     loc --> plt
     loc --> scn
@@ -97,6 +108,15 @@ flowchart LR
     scn --> pcl
     loc --> dwd
     plt --> gveg
+    loc --> ara
+    ara --> pln
+    var -- "base_variant_id" --> pln
+    pln -- "post_harvest_variant_id" --> var
+    pln --> mrk
+    pln --> fea
+    mrk -- "tree_entity_id" --> tre
+    tre -- "tree_entity_id" --> tch
+    pln --> tch
 ```
 
 `environments`, `point_clouds` and `sensor_readings` reference a scenario but not a variant: they
@@ -132,6 +152,35 @@ forest with its projections. Details and the UE query sequence:
 tree across all its variants, and also keys its rows in `trees.growth_simulations` and
 `trees.qsms`. `parent_tree_id` points at the row a projected row was grown from.
 
+### Tree history: measurements and changes
+
+A measured `trees.trees` row is never edited after the fact. A change between two inventories
+(a harvest, or a correction of species, DBH, height, status, quality or position) is a separate
+row in `trees.tree_changes`, one per tree and attribute, with the value its author saw
+(`old_value`); it is refused when the tree no longer shows that value. `trees.v_trees_current`
+lays the changes in force over the newest measured row per tree entity (with `is_harvested`);
+`trees.v_trees_latest` is its non-harvested part. A new measurement settles open changes
+(`trees.reconcile_changes_on_measurement`). Field surveys (`field.tree_surveys`) carry the state
+they saw in the field and are merged three-way per attribute: unchanged fields keep the
+database value, new DBH and height values win, and disagreeing species, status, quality or
+position become a `conflict` for a curator (`trees.v_tree_change_conflicts`). Both views skip
+simulated, user-input and post-harvest variants.
+
+### Management planning
+
+A management area (`management.areas`) holds several alternative **plans**; each plan belongs to
+exactly one area and bundles the skid roads and other features drawn for it
+(`management.features`) with its crop-tree and removal marks (`management.tree_marks`) and the
+thinning parameters. The next thinning in a stand gets a new area, which may overlap older
+ones. Planning never changes `trees.trees`. A plan is `open` until `management.apply_plan`
+records the harvest: one `harvest` change and one `shared.management_events_trees` row per
+removed tree, then a **post-harvest variant** (type `post_harvest`, child of the plan's base
+variant) with copies of the base variant's trees and stems minus every harvested tree, the
+start state for a per-plan growth simulation; QSMs, crowns and microhabitats stay with the base
+rows (`parent_tree_id`). Only `apply_plan` sets `plans.state`. Open plans are drafts, visible to
+contributors only, unless `is_published` shows them to everyone; `management.plan_locks` keeps
+two editors off the same plan.
+
 ### Audit trail
 
 An `AFTER UPDATE` trigger (`shared.audit_update_trigger`) writes one `shared.audit_log` row per
@@ -140,7 +189,9 @@ five tables: `trees.trees`, `trees.stems`, `trees.phenology_observations`,
 `environments.environments` and `point_clouds.point_clouds`. Junction tables
 `shared.audit_log_trees`, `audit_log_stems`, `audit_log_phenology_observations`,
 `audit_log_environments` and `audit_log_point_clouds` tie each entry to its row. Inserts and
-deletes are not audited. The main data tables also carry `created_by` / `updated_by` columns,
+deletes are not audited there. Planning data is audited per row instead: inserts, updates and
+deletes in `management.*` and the harvest events write one `audit_log` row each
+(`field_name = '*'`, the whole row as JSON), linked through `shared.audit_log_management`. The main data tables also carry `created_by` / `updated_by` columns,
 set by triggers.
 
 Correct a wrong value with a plain `UPDATE`; create a new variant only for a new forest state.
@@ -168,8 +219,9 @@ for both sites). `ue_trees` exposes flat `latitude` / `longitude` and projected 
 
 ### Row-level security
 
-65 of the 72 tables have RLS enabled. Anonymous requests and accounts without a role tier can
+95 of the 99 tables have RLS enabled. Anonymous requests and accounts without a role tier can
 only read; writes depend on the account's role tier and go through the `public` views and RPCs.
+Restricted campaigns and hidden trees are filtered from trees and from field surveys alike.
 Accounts and role tiers: [data-access-guide.md](data-access-guide.md#user-management).
 
 ---
@@ -183,6 +235,7 @@ flowchart LR
         od["open-data-connector<br/>climate · soil · weather"]
         sv["silva-connector<br/>growth projections"]
         imp["scripts/import<br/>tree inventories, QSMs"]
+        app["planning app<br/>plans, marks, changes"]
     end
     db[("digital-twin-db")]
     subgraph USE["readers"]
@@ -194,6 +247,7 @@ flowchart LR
     od -- "RPCs over REST" --> db
     sv -- "libpq, one transaction" --> db
     imp -- "psycopg2" --> db
+    app -- "libpq as planning_app,<br/>user JWT, RLS" --> db
     db -- "PostgREST" --> ue
     db -- "RPostgres, read-only" --> dash
     db -- "PostgREST" --> rest

@@ -1,7 +1,7 @@
 # Database Schema: Forest Digital Twin Database
 
 **Document Version:** 2.0
-**Date:** 2026-10-30
+**Date:** 2026-12-02
 **Status:** Active
 
 
@@ -43,20 +43,23 @@ Every table's columns, types, nullability, defaults, foreign keys (with `ON DELE
 
 ### 1.3 Schema Organization
 
-**Seven domain schemas** holding **72 tables**, plus `public` (PostgREST-facing views):
+**Ten domain schemas** holding **99 tables** (2026-12-02), plus `public` (PostgREST-facing views):
 
 | Schema | Tables | Purpose | Main tables |
 |--------|-------:|---------|-------------|
-| `shared` | 31 | Reference and cross-domain data | locations, plots, scenarios, management_regimes, climate_pathways, variants, variant_types, species, campaigns, processes, processing_jobs, attribute_provenance, audit_log, account_events, management_events, disturbance_events |
-| `trees` | 29 | Tree measurements per forest state, simulator output, tree structure | trees, stems, phenology_observations, simulation_runs, growth_simulations, qsms, qsm_cylinders, tree_graph_edges, roots, crown_foliage_profiles, morphology lookups |
+| `shared` | 39 | Reference and cross-domain data | locations, plots, sampling_designs, strata, scenarios, management_regimes, climate_pathways, variants, variant_types, taxa, campaigns, teams, processes, processing_jobs, attribute_provenance, audit_log, account_events, management_events, disturbance_events |
+| `trees` | 35 | Tree measurements per forest state, changes between inventories, re-identification, simulator output, tree structure | trees, stems, tree_changes, observations, entity_matches, phenology_observations, simulation_runs, growth_simulations, qsms, qsm_cylinders, tree_graph_edges, roots, crown_foliage_profiles, microhabitats, morphology lookups |
+| `management` | 7 | Forest management planning (§3.18) | areas, plans, features, feature_types, tree_marks, thinning_parameters, plan_locks |
+| `field` | 1 | Field surveys merged against tree changes (§3.17) | tree_surveys |
 | `sensor` | 5 | Environmental sensor hardware and time-series | sensor_types, sensors, sensor_readings, sensor_tree_links, units |
 | `environments` | 1 | Climate and soil per location, scenario and period | environments |
 | `point_clouds` | 3 | LiDAR scan data and processing lineage | point_clouds, scanner_types, scanners |
-| `imagery` | 1 | Aerial and ground-based images | images |
-| `forest_floor` | 2 | Plot/site-level surveys, not tied to a single tree | deadwood, ground_vegetation |
+| `imagery` | 4 | Images and the drone orthophoto catalog | images, orthophotos, ortho_analyses, deadwood_polygons |
+| `forest_floor` | 3 | Plot/site-level surveys, not tied to a single tree | deadwood, ground_vegetation, regeneration |
+| `biodiversity` | 1 | Species lists per site | site_checklists |
 | `public` | — | PostgREST API views over the schemas above | Views only — no data |
 
-Eight further views live inside the domain schemas (e.g. `shared.recent_changes`, `trees.trees_with_metrics`); they are listed in the dictionary.
+21 further views live inside the domain schemas (e.g. `trees.v_trees_current`, `trees.v_tree_change_conflicts`, `management.v_thinning_open`); they are listed in the dictionary.
 
 ### 1.4 Normalization
 
@@ -372,6 +375,16 @@ Point-cloud and phenology updates went unlogged from the 2026-09-23 renames unti
 Where each value in a `shared.locations` column came from — one row per `(location_id, column_name)` (UNIQUE), replaced when the value is refreshed. The only writer is `set_location_attributes`, which enforces the allowed `column_name` set; the unique key makes it idempotent. `process_id` (NOT NULL, ON DELETE RESTRICT) is the source; `fetched_at` is when the value was retrieved (not when the source published it); `source_uri` is the request URL, DOI or file identifier; `license` is per value.
 
 **Reading it:** `public.attribute_provenance` (`security_invoker='on'`) resolves the process name, version and citation. `GET /rest/v1/attribute_provenance`.
+
+### 3.17 `trees.tree_changes` and `field.tree_surveys`
+
+A measured `trees.trees` row is never edited after the fact. A change between two inventories is one `trees.tree_changes` row per tree and attribute: `kind` `harvest` (only `tree_status_id`) or `correction` (`species_id`, `dbh_cm`, `height_m`, `tree_status_id`, `quality_rvr`, `position`), with the `old_value` its author saw and the `base_tree_id` it was made on; `trees.record_corrections()` refuses it when the tree changed since (SQLSTATE 40001). `state` is `active`, `confirmed`, `superseded`, `replaced`, `rejected` or `conflict`. `trees.v_trees_current` lays the changes in force over the newest measured row per `tree_entity_id` (`is_harvested`, `has_open_conflict`, `changed_attributes`); `trees.v_trees_latest` is its non-harvested part. Both skip the variant types `simulated_growth`, `model_output`, `user_input` and `post_harvest`. A new measured row settles open corrections per measured attribute (trigger `trees.reconcile_changes_on_measurement`).
+
+`field.tree_surveys` takes QField surveys insert-only, each with the `base_*` values seen in the field, and merges them three-way against the current state (`mode` `measurement` or `correction`; `state` `accepted`, `conflict` or `error`). Conflicts are listed in `trees.v_tree_change_conflicts` and resolved by curators (`trees.resolve_change_conflict()`). Surveys follow the dataset access levels like the trees.
+
+### 3.18 `management.*` — forest management planning
+
+A management area (`areas`, per location) holds several alternative `plans`; a plan belongs to exactly one area, is made on a `base_variant_id` and bundles its drawn `features` (skid roads and other polygons, typed by `feature_types` from `data/lookups/feature_types.csv`), its `tree_marks` (role `crop_tree` or `removal`, by `tree_entity_id`) and its `thinning_parameters`. Planning never changes `trees.trees`. `plans.state` is `open` or `applied`, set only by `management.apply_plan()` (column grants), which records one `harvest` change and one `shared.management_events_trees` row per removed tree and writes the post-harvest variant (`plans.post_harvest_variant_id`, variant type `post_harvest`, child of the base variant): copies of the base variant's trees and stems without every harvested tree, `parent_tree_id` pointing at the base row, so QSMs, crowns and microhabitats are read from there. Open plans are drafts, readable by contributors only, until `plans.is_published` is set. `plan_locks` (`plan_lock_acquire` / `_heartbeat` / `_release`) keep two editors off one plan. Row changes are audited through `shared.audit_log_management` (§3.13). Published as `public.management_*`.
 
 ---
 

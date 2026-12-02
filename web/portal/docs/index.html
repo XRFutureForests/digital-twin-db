@@ -128,7 +128,7 @@
 
   <div class="panel">
     <h2>Schemas</h2>
-    <p class="help" style="margin-bottom:12px">Seven base schemas hold the tables; the <code>public</code> schema exposes one view per table under the same name, which is what the API, the data page and Unreal use. Row counts are live.</p>
+    <p class="help" style="margin-bottom:12px">Ten base schemas hold the tables; the <code>public</code> schema exposes one view per table under the same name, which is what the API, the data page and Unreal use. Row counts are live.</p>
     <div class="schemas" id="schemas"></div>
   </div>
 
@@ -152,29 +152,36 @@
   var P = Portal, el = P.el;
   P.topbar("/portal/docs/");
 
-  // Base tables per schema, as of 2026-10-30. `main` get a live row count and
+  // Base tables per schema, as of 2026-12-02. `main` get a live row count and
   // a link to the data page; `other` are lookups and internal tables.
   var SCHEMAS = [
     { name: "shared", what: "Sites, scenarios and forest states, species, campaigns, events, processes — what everything else refers to.",
-      main: ["locations", "plots", "scenarios", "variants", "species", "campaigns", "management_events", "disturbance_events", "attribute_provenance"],
+      main: ["locations", "plots", "sampling_designs", "scenarios", "variants", "species", "campaigns", "teams", "management_events", "disturbance_events", "attribute_provenance"],
       other: "lookups: variant_types, climate_pathways, management_regimes, climate_zones, soil_types · internal: processes, processing_jobs (→ job_status), audit_log, account_events" },
-    { name: "trees", what: "Trees per forest state, stems, observations, SILVA output, tree structure (QSMs).",
-      main: ["trees", "stems", "phenology_observations", "simulation_runs", "growth_simulations", "qsms", "tree_graph_edges", "roots", "crown_foliage_profiles"],
-      other: "lookups: crown classes, crown shapes, damage agents, tree status, growth forms, height classes and ~15 more morphology vocabularies · qsm_cylinders (base table only)" },
+    { name: "trees", what: "Trees per forest state, stems, changes between inventories, observations and re-identification, SILVA output, tree structure (QSMs).",
+      main: ["trees", "stems", "tree_changes", "tree_change_conflicts", "observations", "entity_matches", "phenology_observations", "simulation_runs", "growth_simulations", "qsms", "tree_graph_edges", "roots", "crown_foliage_profiles"],
+      other: "lookups: crown classes, crown shapes, damage agents, tree status, growth forms, height classes, microhabitat types and ~15 more morphology vocabularies · qsm_cylinders, microhabitats (base tables only)" },
+    { name: "management", what: "Forest management planning: areas, alternative plans per area with skid roads, crop-tree and removal marks; applying a plan records the harvest and writes a post-harvest forest state. Drafts are visible to contributors only.",
+      main: ["management_areas", "management_plans", "management_features", "management_tree_marks", "management_thinning_parameters"],
+      other: "lookups: management_feature_types · internal: management_plan_locks" },
+    { name: "field", what: "Tree records surveyed in the field (QField), merged against the changes above; field_trees is the state a survey starts from.",
+      main: ["tree_surveys", "field_trees"], other: "" },
     { name: "sensor", what: "Sensors at a site, their time series, and which trees they are attached to.",
       main: ["sensors", "sensor_readings", "sensor_tree_links", "sensor_types"], other: "lookups: units" },
     { name: "environments", what: "Climate and soil per location, scenario and period, from the open-data connector.",
       main: ["environments"], other: "" },
     { name: "point_clouds", what: "LiDAR and photogrammetry point clouds and the scanners that made them.",
       main: ["point_clouds"], other: "lookups: scanners, scanner_types" },
-    { name: "imagery", what: "Photos and other images, linked to trees or plots.", main: ["images"], other: "" },
-    { name: "forest_floor", what: "Plot-level surveys of dead wood and ground vegetation.", main: ["deadwood", "ground_vegetation"], other: "" }
+    { name: "imagery", what: "Photos linked to trees or plots; drone orthophotos served as map tiles, with dead wood segmented from them.",
+      main: ["images", "orthophotos", "ortho_analyses", "deadwood_polygons"], other: "" },
+    { name: "forest_floor", what: "Plot-level surveys of dead wood, ground vegetation and regeneration.", main: ["deadwood", "ground_vegetation", "regeneration"], other: "" },
+    { name: "biodiversity", what: "Species lists per site (GBIF checklists).", main: ["site_checklists"], other: "" }
   ];
 
   var GH = "https://github.com/XRFutureForests/digital-twin-db/blob/dev/";
   var DOCS = [
     ["Schema", "docs/database-dictionary.md", "every table and column, with types, references and descriptions — generated from the database"],
-    ["Schema", "docs/database-overview.md", "the schemas, how they connect, key design patterns"],
+    ["Schema", "docs/database-overview.md", "the schemas, how they connect, tree history, management planning, key design patterns"],
     ["Schema", "docs/database-schema.md", "schema reference: diagram, conventions, constraints, per-table notes"],
     ["Schema", "docs/variant-scenario-model.md", "location → scenario → variant, and the queries that depend on it"],
     ["Schema", "docs/growth-simulation-schema.md", "SILVA output: growth_simulations and simulation_runs"],

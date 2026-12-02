@@ -1,7 +1,7 @@
 # API Specification: Forest Digital Twin Database
 
 **Document Version:** 2.0
-**Date:** 2026-10-30
+**Date:** 2026-12-02
 **Status:** Active
 **OpenAPI Version:** 3.0.3
 
@@ -178,7 +178,7 @@ Column lists are in the [Data Dictionary](database-dictionary.md) and in `GET /r
 
 ### 3.1 All Available Resources
 
-66 views. Everyone (including `anon`) can read every one of them, within the dataset access levels in §2.2; `job_status` returns only
+85 views (2026-12-02). Everyone (including `anon`) can read every one of them, within the dataset access levels in §2.2; `job_status` returns only
 the caller's own jobs (all jobs for curators, `[]` for `anon`). "Write" is the tier a write
 through the view needs (I = insert, U = update, D = delete); "—" means the view is read-only
 over REST.
@@ -201,6 +201,12 @@ over REST.
 | `/rest/v1/point_clouds` | `point_clouds.point_clouds` | I contributor; U/D curator |
 | `/rest/v1/environments` | `environments.environments` | I contributor; U/D curator |
 | `/rest/v1/images` | `imagery.images` | I contributor; U/D curator |
+| `/rest/v1/orthophotos` | `imagery.orthophotos` (catalog of tiled GeoTIFFs; `tile_url`) | I contributor; U/D curator; only into the caller's writable campaigns |
+| `/rest/v1/ortho_analyses` | `imagery.ortho_analyses` | I contributor; U/D curator |
+| `/rest/v1/deadwood_polygons` | `imagery.deadwood_polygons` | I contributor; U/D curator |
+| `/rest/v1/regeneration` | `forest_floor.regeneration` | I contributor; U/D curator |
+| `/rest/v1/tree_surveys` | `field.tree_surveys` | I contributor only (insert-only; each insert is merged into `trees.tree_changes`) |
+| `/rest/v1/tree_changes` | `trees.tree_changes` | — (written by `record_corrections`, `apply_plan` and the survey merge) |
 | `/rest/v1/sensor_readings` | `sensor.sensor_readings` | I contributor only |
 | `/rest/v1/sensors` | `sensor.sensors` | I/U/D contributor |
 | `/rest/v1/species` | `shared.taxa` | I/U/D contributor |
@@ -219,11 +225,28 @@ over REST.
 | `/rest/v1/workflows` | `shared.processes` (rows with a `workflow_key`) | U contributor (writes `shared.processes`) |
 | `/rest/v1/sensor_tree_links` | `sensor.sensor_tree_links` | — (no INSTEAD OF trigger, no grant; links are written by `scripts/import/link_sensors_to_trees.py`) |
 
+**Forest management planning** (database-schema.md §3.18). Open plans that are not published
+are drafts: readable by contributors only, and so are their features, marks and parameters.
+
+| Resource | Underlying table | Write |
+|----------|------------------|-------|
+| `/rest/v1/management_areas` | `management.areas` | I contributor; U/D the creator or a curator |
+| `/rest/v1/management_plans` | `management.plans` | I contributor; U/D the creator or a curator; `state` and `post_harvest_variant_id` only through `apply_plan` |
+| `/rest/v1/management_features` | `management.features` | I/U/D whoever may edit the plan (`can_edit_plan`) |
+| `/rest/v1/management_tree_marks` | `management.tree_marks` | I/U/D whoever may edit the plan |
+| `/rest/v1/management_thinning_parameters` | `management.thinning_parameters` | I/U/D whoever may edit the plan |
+| `/rest/v1/management_events_trees` | `shared.management_events_trees` | I/U/D contributor |
+| `/rest/v1/management_thinning_open` | marks of open plans | — |
+| `/rest/v1/management_plan_locks` | `management.plan_locks` | — (through the `plan_lock_*` RPCs) |
+| `/rest/v1/field_trees` | the current state per tree a field survey starts from | — |
+| `/rest/v1/tree_change_conflicts` | open conflicts between changes and new measurements | — (resolved with `resolve_change_conflict`) |
+| `/rest/v1/site_checklists` | `biodiversity.site_checklists` | — |
+
 **Lookups** (read-only): `variant_types`, `data_source_types`, `sensor_types`,
 `phanerophyte_height_classes`, `crown_architectures`, `branch_elongation_habits`,
 `growth_orientations`, `shoot_elongation_types`, `crown_shapes`, `geometric_crown_solids`,
 `axis_structures`, `growth_forms`, `crown_classes`, `damage_agents`, `tree_part_types`,
-`root_system_types`.
+`root_system_types`, `management_feature_types`.
 
 **Composite and export views** (read-only)
 
@@ -363,6 +386,17 @@ GET with query parameters for the read-only (`STABLE`) ones.
 | `create_account` | `(p_email text, p_role text = NULL)` → `TABLE(email, role, password)` | authenticated; curator (read-only or contributor) or admin (any tier) |
 | `set_account_role` | `(p_email text, p_role text = NULL)` → `TABLE(email, role)` | authenticated; curator (between read-only and contributor) or admin (any tier); never your own |
 | `reset_account_password` | `(p_email text)` → `TABLE(email, password)` | authenticated; curator (read-only and contributor accounts) or admin (any); never your own |
+| `plan_lock_acquire` / `plan_lock_heartbeat` / `plan_lock_release` | `(p_plan_id int, p_session_id text[, p_stale interval])` | authenticated; keep two editors off one plan |
+
+Not in `public`, so not under `/rest/v1/rpc/` without a schema profile header; the planning app
+calls them over SQL as `authenticated`:
+
+| Function | Signature | Who |
+|---|---|---|
+| `management.apply_plan` | `(p_plan_id int, p_event_date date, p_entered_by text)` | authenticated, whoever may edit the plan (`can_edit_plan`); records the harvest, writes the post-harvest variant, sets `state = 'applied'` |
+| `trees.record_corrections` | `(p_tree_entity_id uuid, p_changes jsonb, p_event_date date, p_entered_by text)` | authenticated, checked by `trees.may_write_tree_changes()` (42501 otherwise); refuses a stale correction with SQLSTATE 40001 |
+| `trees.resolve_change_conflict` | `(p_change_id bigint, p_keep_change boolean, p_note text, p_entered_by text)` | authenticated, checked by `trees.may_resolve_tree_changes()`: curators and admins |
+| `shared.user_display_name` | `(p_user_id text)` → `text` | authenticated |
 
 The four account RPCs are SECURITY DEFINER and check the caller's tier themselves; each call is
 logged to `shared.account_events`. `create_account` and `reset_account_password` return a

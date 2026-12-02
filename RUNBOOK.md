@@ -510,6 +510,22 @@ docker exec -i dftdb-db psql -U supabase_admin -d postgres -q \
 Through the pooler the user is `dashboard_reader.<POOLER_TENANT_ID>`. A new table the dashboard
 must read needs `GRANT SELECT ... TO anon`, which `dashboard_reader` inherits.
 
+### The planning app's database role
+
+The forest management planning app (a partner Shiny app) connects as `planning_app` (migration
+`20261202100000`). Per session it switches to `anon` or, after the user's Supabase login, to
+`authenticated` with the user's JWT claims, so row-level security applies as through the REST
+API. It holds no rights of its own and cannot become `service_role`. Never give the app
+`postgres` (bypasses row-level security) or the `SERVICE_ROLE_KEY`; its accounts are made through
+the portal like any other. Give it a login on each host, as for `dashboard_reader`, and put the
+password into the app's environment (`FOREST_TWIN_DB_USER=planning_app`):
+
+```bash
+PW=$(openssl rand -base64 32 | tr -d '/+=')
+docker exec -i dftdb-db psql -U supabase_admin -d postgres -q \
+    -c "ALTER ROLE planning_app WITH LOGIN PASSWORD '$PW'"
+```
+
 ### Service start order (from `docker-compose.yml`)
 
 ```

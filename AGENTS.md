@@ -6,7 +6,7 @@ Self-hosted Supabase PostgreSQL database for digital forest twin research. custo
 
 | Need | Read |
 |------|------|
-| What the database is, the variant model, the seven schemas | [README.md](README.md) |
+| What the database is, the variant model, the ten schemas | [README.md](README.md) |
 | Start the stack, import data, query it, reset it | [RUNBOOK.md](RUNBOOK.md) |
 | Schema dictionary, API spec, data access, deployment, troubleshooting | [docs/](docs/README.md) |
 | Why the variant model, the CityGML alignment, provenance and scaling decisions | XR Future Forests Lab knowledge hub (`03-DATA-TIER/`) — **not** in this repo |
@@ -64,12 +64,12 @@ After all of them, `docker/volumes/db/refresh-lookups.sql` reloads the lookups f
 
 **Re-snapshotting**, when the chain after the snapshot grows long:
 1. Fresh-init a throwaway container from the current image.
-2. `pg_dump --schema-only` the eight schemas, and `--data-only --disable-triggers` every non-empty table in them.
+2. `pg_dump --schema-only` the ten domain schemas, and `--data-only --disable-triggers` every non-empty table in them.
 3. Write these as a new timestamped snapshot pair, and move the older files to `archive/`.
 4. Fresh-init a second container from the new image and compare the two in a full `pg_dump --schema-only`, `pg_dumpall --globals-only` and the data dump.
 
 Three things a schema-scoped dump does not carry, all handled in the 2026-11-09 snapshot's header and footer:
-- roles (`dashboard_reader`);
+- roles (`dashboard_reader`, and `planning_app` since 2026-12-02, which the next snapshot must carry too);
 - the global default `ALTER DEFAULT PRIVILEGES … REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC`;
 - the fact that `supabase_admin`'s default privileges in `public` would grant anon and authenticated everything on each re-created object. The snapshot switches those defaults off while it loads.
 
