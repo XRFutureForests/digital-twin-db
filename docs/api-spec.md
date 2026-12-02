@@ -397,6 +397,8 @@ calls them over SQL as `authenticated`:
 | `trees.record_corrections` | `(p_tree_entity_id uuid, p_changes jsonb, p_event_date date, p_entered_by text)` | authenticated, checked by `trees.may_write_tree_changes()` (42501 otherwise); refuses a stale correction with SQLSTATE 40001 |
 | `trees.resolve_change_conflict` | `(p_change_id bigint, p_keep_change boolean, p_note text, p_entered_by text)` | authenticated, checked by `trees.may_resolve_tree_changes()`: curators and admins |
 | `shared.user_display_name` | `(p_user_id text)` → `text` | authenticated |
+| `trees.match_observations` | `(p_observation_ids bigint[], p_max_dist_m = 1.0, p_ambiguity_m = 0.5, p_dbh_ratio = [0.7,1.4], p_height_ratio = [0.8,1.25], p_min_offset_pairs = 10)` → `TABLE(observation_id, tree_entity_id, candidate_tree_entity_id, decision, dist_m, score, attribute, note, offset_dx_m, offset_dy_m)` | authenticated; writes nothing (rule: variant-scenario-model.md, "How a decision is made") |
+| `trees.record_observation_matches` | `(p_observation_ids bigint[], p_reference_campaign_id int = NULL, p_decided_by text = NULL, thresholds as above)` → `TABLE(observation_id, tree_entity_id, decision, entity_match_id)` | authenticated with the contributor write on `entity_matches`; a `new` row carries the fresh `tree_entity_id` for the importer |
 
 The four account RPCs are SECURITY DEFINER and check the caller's tier themselves; each call is
 logged to `shared.account_events`. `create_account` and `reset_account_password` return a

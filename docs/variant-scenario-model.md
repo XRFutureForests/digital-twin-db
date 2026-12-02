@@ -76,6 +76,30 @@ How observations relate to variants:
   whose trees keep their `tree_entity_id` through the matches. When a laser scan qualifies is
   proposed, not decided: knowledge hub, `03-DATA-TIER/3dtrees-db-adjustment-plan`.
 
+**How a decision is made** (XRFF-728, owner decision 2026-12-01: every tree import checks for
+matches). An importer loads its trees as observations, then calls
+`trees.record_observation_matches(observation_ids, reference_campaign_id, decided_by)`, which
+runs `trees.match_observations()` and stores one decision per observation. The rule, in the
+location's projected CRS against the current trees there (`trees.v_trees_latest`):
+
+1. Remove the median offset between the two datasets: a first pass finds confident pairs and
+   their median shift (a GNSS or registration offset); skipped below 10 pairs.
+2. Pair each observation with its nearest tree. Farther than 1.0 m → `new`, with a fresh
+   `tree_entity_id` for the importer to use.
+3. `matched` only when the two are each other's nearest partner, the DBH ratio (observation /
+   tree) is within 0.7–1.4 (without a DBH on both: the height ratio within 0.8–1.25; without
+   either: position alone), and no other compatible tree or observation is within 0.5 m of that
+   distance. Otherwise `ambiguous`: the candidate is named in the decision's notes and nothing
+   is linked until a curator decides.
+
+`score` is 1 − distance / 1.0 m. Thresholds are parameters of both functions and are written
+into each decision's notes; the method is the `shared.processes` row "Tree matching on import"
+v1. A rerun keeps unchanged decisions and supersedes changed ones. `match_observations()` alone
+writes nothing, so an importer can show the outcome in a dry run. Checked against the ECOSENSE
+TLS reference join: all 1,057 reference matches land on the same tree, also after shifting the
+scan by 0.6 / −0.4 m; with heights only, 747 of 871 match and none on a wrong tree
+(test `20261202110000_tree_matching.test.sql`).
+
 On dev the two inventories hold 2,225 observations, all `new`; the ECOSENSE leaf-on TLS scan
 holds 1,163, of which 1,057 are `matched` and 106 `ambiguous`, so it adds no tree rows.
 

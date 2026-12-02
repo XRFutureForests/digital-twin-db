@@ -16,13 +16,10 @@ Per stem with outcome matched, ambiguous or dbh_mismatch:
   instance, outcome and distance in source_attributes. point_cloud_id stays
   NULL: the cloud lives on 3Dtrees.earth and cannot be registered until
   point clouds by reference exist (XRFF-643).
-* one trees.entity_matches decision:
-    matched       -> 'matched' to the ECOSENSE baseline tree with the same tree
-                     number nearest the stem, within --max-dist m; if there is
-                     none, 'ambiguous'
-    ambiguous,
-    dbh_mismatch  -> 'ambiguous', no entity
-  method 'spatial', matched against ecosense_inventory_2024.
+* one trees.entity_matches decision, made in the database by
+  trees.record_observation_matches() (XRFF-728) against the current ECOSENSE
+  trees: the same rule as the reference join, so the reference's own outcome
+  stays in source_attributes for comparison only.
 Unmatched stems (no field tree within 1 m, mostly outside the inventory
 extent) are counted and left out: they would be new entities without a tree.
 
@@ -52,7 +49,9 @@ DEFAULT_REFERENCE = (
 )
 CAMPAIGN = "ecosense_tls_2024_leaf_on"
 REFERENCE_CAMPAIGN = "ecosense_inventory_2024"
-DECIDED_BY = "lidar-to-unreal ecosense_tls_reference (XRFF-574)"
+DECIDED_BY = "import_tls_observations.py (trees.record_observation_matches, XRFF-728)"
+# decisions this loader (or its predecessor) made; anything else was made by people
+LOADER_NAMES = (DECIDED_BY, "lidar-to-unreal ecosense_tls_reference (XRFF-574)")
 LOADED = ("matched", "ambiguous", "dbh_mismatch")
 
 
@@ -88,53 +87,21 @@ def load_reference(path: Path):
 
 
 WRITE_SQL = """
-WITH c AS (SELECT campaign_id, location_id FROM shared.campaigns WHERE campaign_name = %(campaign)s),
-     ref AS (SELECT campaign_id FROM shared.campaigns WHERE campaign_name = %(reference_campaign)s),
-     base AS (
-        SELECT t.tree_id, t.tree_entity_id, t.tree_number, t.position_original
-          FROM trees.trees t
-          JOIN trees.observations o ON o.tree_id = t.tree_id
-          JOIN ref ON ref.campaign_id = o.campaign_id
-     ),
-     resolved AS (
-        SELECT s.*, b.tree_entity_id, b.dist_m
-          FROM tls s
-          LEFT JOIN LATERAL (
-              SELECT b.tree_entity_id,
-                     ST_Distance(b.position_original, ST_SetSRID(ST_MakePoint(s.x, s.y), 32632)) AS dist_m
-                FROM base b
-               WHERE s.match = 'matched'
-                 AND b.tree_number IS NOT DISTINCT FROM s.field_tree_number
-                 AND ST_SRID(b.position_original) = 32632
-               ORDER BY b.position_original <-> ST_SetSRID(ST_MakePoint(s.x, s.y), 32632)
-               LIMIT 1
-          ) b ON b.dist_m <= %(max_dist)s
-     ),
-     obs AS (
-        INSERT INTO trees.observations (location_id, campaign_id, observed_on, "position", dbh_cm, height_m,
-                                        source_attributes)
-        SELECT c.location_id, c.campaign_id, DATE '2024-10-15',
-               ST_Transform(ST_SetSRID(ST_MakePoint(r.x, r.y), 32632), 4326), r.dbh_cm, r.height_m,
-               r.attrs || jsonb_build_object('resolved_tree_entity_id', r.tree_entity_id,
-                                             'resolved_dist_m', round(r.dist_m::numeric, 3))
-          FROM resolved r, c
-        RETURNING observation_id, source_attributes
-     )
-INSERT INTO trees.entity_matches (observation_id, tree_entity_id, decision, method, reference_campaign_id,
-                                  decided_by, notes)
-SELECT o.observation_id,
-       (o.source_attributes ->> 'resolved_tree_entity_id')::uuid,
-       CASE WHEN o.source_attributes ->> 'resolved_tree_entity_id' IS NOT NULL THEN 'matched' ELSE 'ambiguous' END,
-       'spatial', ref.campaign_id, %(decided_by)s,
-       CASE
-         WHEN o.source_attributes ->> 'resolved_tree_entity_id' IS NOT NULL
-           THEN format('Mutual nearest partner within 1.0 m, DBH ratio %%s; resolved to the inventory tree %%s m away.',
-                       o.source_attributes ->> 'dbh_ratio_tls_field', o.source_attributes ->> 'resolved_dist_m')
-         WHEN o.source_attributes ->> 'match' = 'matched'
-           THEN 'Matched in the reference, but no inventory tree with that tree number within the distance limit.'
-         ELSE concat_ws(': ', o.source_attributes ->> 'match', o.source_attributes ->> 'match_note')
-       END
-  FROM obs o, ref
+WITH c AS (SELECT campaign_id, location_id FROM shared.campaigns WHERE campaign_name = %(campaign)s)
+INSERT INTO trees.observations (location_id, campaign_id, observed_on, "position", dbh_cm, height_m,
+                                source_attributes)
+SELECT c.location_id, c.campaign_id, DATE '2024-10-15',
+       ST_Transform(ST_SetSRID(ST_MakePoint(s.x, s.y), 32632), 4326), s.dbh_cm, s.height_m, s.attrs
+  FROM tls s, c
+RETURNING observation_id
+"""
+
+MATCH_SQL = """
+SELECT decision, count(*) FROM trees.record_observation_matches(
+    %(ids)s::bigint[],
+    (SELECT campaign_id FROM shared.campaigns WHERE campaign_name = %(reference_campaign)s),
+    %(decided_by)s, %(max_dist)s)
+GROUP BY 1 ORDER BY 1
 """
 
 
@@ -170,15 +137,18 @@ def main() -> int:
             cur.execute("""SELECT count(*) FROM trees.entity_matches m
                              JOIN trees.observations o USING (observation_id)
                              JOIN shared.campaigns c ON c.campaign_id = o.campaign_id
-                            WHERE c.campaign_name = %s AND m.decided_by <> %s""", (CAMPAIGN, DECIDED_BY))
+                            WHERE c.campaign_name = %s AND m.decided_by <> ALL(%s)""", (CAMPAIGN, list(LOADER_NAMES)))
             if cur.fetchone()[0]:
                 raise RuntimeError("this campaign's observations carry decisions not made by this loader; "
                                    "re-running would delete them")
             cur.execute("""DELETE FROM trees.observations o USING shared.campaigns c
                             WHERE c.campaign_id = o.campaign_id AND c.campaign_name = %s""", (CAMPAIGN,))
             print("replaced observations:", cur.rowcount)
-            cur.execute(WRITE_SQL, {"campaign": CAMPAIGN, "reference_campaign": REFERENCE_CAMPAIGN,
-                                    "max_dist": args.max_dist, "decided_by": DECIDED_BY})
+            cur.execute(WRITE_SQL, {"campaign": CAMPAIGN})
+            ids = [r[0] for r in cur.fetchall()]
+            cur.execute(MATCH_SQL, {"ids": ids, "reference_campaign": REFERENCE_CAMPAIGN,
+                                    "decided_by": DECIDED_BY, "max_dist": args.max_dist})
+            print("decisions:", dict(cur.fetchall()))
             cur.execute("""SELECT m.decision, count(*), count(DISTINCT m.tree_entity_id)
                              FROM trees.entity_matches m JOIN trees.observations o USING (observation_id)
                              JOIN shared.campaigns c ON c.campaign_id = o.campaign_id
