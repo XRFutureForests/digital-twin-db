@@ -180,7 +180,9 @@ A **variant** (`shared.variants`) is one complete forest state within a scenario
 
 **`shared.variant_types`** values: `original`, `processed`, `manual`, `simulated_growth`, `user_input`, `sensor_derived`, `model_output`, `repeat_measurement`.
 
-### 3.3 `shared.species`
+### 3.3 `shared.taxa`
+
+Tree taxa (named `shared.species` until migration `20261203100000`). The API view keeps the name `public.species`; the key column stays `species_id`.
 
 | Column | Note |
 |--------|------|

@@ -6,6 +6,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Planning vocabulary: plans and tree marks; `shared.species` is now `shared.taxa`**
+
+- `management.forks` is now `management.plans`, `fork_id` is `plan_id` in every table and view,
+  `management.fork_locks` is `management.plan_locks` and the lock functions are `plan_lock_acquire` /
+  `_heartbeat` / `_release` (in `management` and `public`). `management.apply_fork()` is
+  `management.apply_plan()`, `management.can_edit_fork()` is `management.can_edit_plan()`.
+- `plans.status` (`open` / `applied`) replaces the boolean `is_committed`.
+- `management.thinning_trees` is now `management.tree_marks`; its role `'z'` is `'crop_tree'` and
+  `z_tree_entity_id` is `crop_tree_entity_id`. `management.thinning_runs` is
+  `management.thinning_parameters`.
+- Every public planning view carries the `management_` prefix: `management_plans`,
+  `management_tree_marks`, `management_thinning_parameters`, `management_thinning_open`,
+  `management_plan_locks` (formerly `management_forks`, `thinning_trees`, `thinning_runs`,
+  `thinning_open`, `fork_locks`).
+- `shared.species` is now `shared.taxa`. The API view `public.species` and the `species_id` columns
+  keep their names. Consumers that read `shared.species` directly must switch to `shared.taxa`.
+- Thinning data written by the app uses English keys: Df-24 groups in `tree_marks.df24_group` and in
+  `thinning_parameters.params` are `spruce_fir_douglas`, `pine`, `larch`, `beech`, `oak_ash_maple`
+  (formerly `fi_ta_dgl`, `kiefer`, `laerche`, `buche`, `ei_es_ah`); the params keys `mean_per_z`,
+  `max_per_z`, `ansatz_mode`, `ignore_area_forks` are `mean_per_crop`, `max_per_crop`,
+  `approach_mode`, `ignore_area_plans`; `marketing` is `good`/`poor`, `storm_risk` is `low`/`high`.
+
 **Tree changes between inventories, field surveys from QField**
 
 - `trees.tree_changes` records harvests and corrections made between two inventories, one row per
@@ -14,7 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `is_harvested`, `has_open_conflict` and `changed_attributes`; `trees.v_trees_latest` is its
   non-harvested part.
 - `trees.record_corrections()` writes corrections and refuses one when the tree changed since it was
-  read (SQLSTATE 40001). `management.apply_fork()` harvests the trees of a saved planning variant.
+  read (SQLSTATE 40001). `management.apply_fork()` (now `management.apply_plan()`) harvests the trees of a saved planning variant.
 - A new measured row supersedes corrections per attribute it measured; a harvested tree that turns up
   again becomes a conflict. Open conflicts are listed in `trees.v_tree_change_conflicts` and resolved
   by curators with `trees.resolve_change_conflict()`.

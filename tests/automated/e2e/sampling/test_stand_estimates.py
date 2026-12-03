@@ -36,7 +36,7 @@ def cur():
         "SELECT v.variant_id, v.location_id FROM shared.variants v ORDER BY v.variant_id LIMIT 1"
     )
     variant_id, location_id = cursor.fetchone()
-    cursor.execute("SELECT min(species_id), max(species_id) FROM shared.species")
+    cursor.execute("SELECT min(species_id), max(species_id) FROM shared.taxa")
     species = cursor.fetchone()
     yield cursor, variant_id, location_id, species
     connection.rollback()

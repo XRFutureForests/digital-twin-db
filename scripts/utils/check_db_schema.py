@@ -11,7 +11,7 @@ cur = conn.cursor()
 
 # Check Species columns
 cur.execute(
-    "SELECT column_name FROM information_schema.columns WHERE table_schema='shared' AND table_name='species'"
+    "SELECT column_name FROM information_schema.columns WHERE table_schema='shared' AND table_name='taxa'"
 )
 print("Species columns:", [r[0] for r in cur.fetchall()])
 

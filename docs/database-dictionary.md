@@ -1,7 +1,7 @@
 # Data Dictionary
 
 > **Generated** by `scripts/utils/generate_schema_docs.py` from the database, as of migration
-> `20261119130000_management_audit_and_display_names`. Do not edit by hand: change the schema (and its `COMMENT ON`s) with a
+> `20261203100000_plans_tree_marks_and_taxa`. Do not edit by hand: change the schema (and its `COMMENT ON`s) with a
 > migration, then regenerate. The descriptions are the comments stored in the database.
 > How the schemas fit together, conventions and design notes: [database-schema.md](database-schema.md).
 
@@ -17,14 +17,14 @@ same name in `public` (listed at the end); write and read through those.
 | [`point_clouds`](#point_clouds) | 3 | Point clouds and scanners |
 | [`imagery`](#imagery) | 4 | Images |
 | [`forest_floor`](#forest_floor) | 3 | Plot-level dead wood and ground vegetation surveys |
-| [`management`](#management) | 7 | Planning areas, planning variants (forks), drawn features, thinning marks, fork locks |
+| [`management`](#management) | 7 | Planning areas, plans, drawn features, crop-tree and removal marks, plan locks |
 | [`field`](#field) | 1 | Field surveys uploaded from QField, merged into trees by a trigger |
 
 ## shared
 
 Sites, scenarios and forest states, species, campaigns, events, processes, jobs, audit
 
-[`account_events`](#sharedaccount_events) · [`attribute_provenance`](#sharedattribute_provenance) · [`audit_log`](#sharedaudit_log) · [`audit_log_environments`](#sharedaudit_log_environments) · [`audit_log_management`](#sharedaudit_log_management) · [`audit_log_phenology_observations`](#sharedaudit_log_phenology_observations) · [`audit_log_point_clouds`](#sharedaudit_log_point_clouds) · [`audit_log_stems`](#sharedaudit_log_stems) · [`audit_log_trees`](#sharedaudit_log_trees) · [`campaigns`](#sharedcampaigns) · [`climate_pathways`](#sharedclimate_pathways) · [`climate_zones`](#sharedclimate_zones) · [`disturbance_events`](#shareddisturbance_events) · [`disturbance_events_trees`](#shareddisturbance_events_trees) · [`inclusion_rules`](#sharedinclusion_rules) · [`locations`](#sharedlocations) · [`lookup_registry`](#sharedlookup_registry) · [`management_events`](#sharedmanagement_events) · [`management_events_trees`](#sharedmanagement_events_trees) · [`management_regimes`](#sharedmanagement_regimes) · [`plots`](#sharedplots) · [`process_metrics`](#sharedprocess_metrics) · [`process_parameters`](#sharedprocess_parameters) · [`process_parameters_environments`](#sharedprocess_parameters_environments) · [`process_parameters_point_clouds`](#sharedprocess_parameters_point_clouds) · [`process_parameters_stems`](#sharedprocess_parameters_stems) · [`process_parameters_trees`](#sharedprocess_parameters_trees) · [`processes`](#sharedprocesses) · [`processing_jobs`](#sharedprocessing_jobs) · [`sampling_designs`](#sharedsampling_designs) · [`scenarios`](#sharedscenarios) · [`soil_types`](#sharedsoil_types) · [`species`](#sharedspecies) · [`strata`](#sharedstrata) · [`team_members`](#sharedteam_members) · [`teams`](#sharedteams) · [`variant_types`](#sharedvariant_types) · [`variants`](#sharedvariants)
+[`account_events`](#sharedaccount_events) · [`attribute_provenance`](#sharedattribute_provenance) · [`audit_log`](#sharedaudit_log) · [`audit_log_environments`](#sharedaudit_log_environments) · [`audit_log_management`](#sharedaudit_log_management) · [`audit_log_phenology_observations`](#sharedaudit_log_phenology_observations) · [`audit_log_point_clouds`](#sharedaudit_log_point_clouds) · [`audit_log_stems`](#sharedaudit_log_stems) · [`audit_log_trees`](#sharedaudit_log_trees) · [`campaigns`](#sharedcampaigns) · [`climate_pathways`](#sharedclimate_pathways) · [`climate_zones`](#sharedclimate_zones) · [`disturbance_events`](#shareddisturbance_events) · [`disturbance_events_trees`](#shareddisturbance_events_trees) · [`inclusion_rules`](#sharedinclusion_rules) · [`locations`](#sharedlocations) · [`lookup_registry`](#sharedlookup_registry) · [`management_events`](#sharedmanagement_events) · [`management_events_trees`](#sharedmanagement_events_trees) · [`management_regimes`](#sharedmanagement_regimes) · [`plots`](#sharedplots) · [`process_metrics`](#sharedprocess_metrics) · [`process_parameters`](#sharedprocess_parameters) · [`process_parameters_environments`](#sharedprocess_parameters_environments) · [`process_parameters_point_clouds`](#sharedprocess_parameters_point_clouds) · [`process_parameters_stems`](#sharedprocess_parameters_stems) · [`process_parameters_trees`](#sharedprocess_parameters_trees) · [`processes`](#sharedprocesses) · [`processing_jobs`](#sharedprocessing_jobs) · [`sampling_designs`](#sharedsampling_designs) · [`scenarios`](#sharedscenarios) · [`soil_types`](#sharedsoil_types) · [`strata`](#sharedstrata) · [`taxa`](#sharedtaxa) · [`team_members`](#sharedteam_members) · [`teams`](#sharedteams) · [`variant_types`](#sharedvariant_types) · [`variants`](#sharedvariants)
 
 ### shared.account_events
 
@@ -99,7 +99,7 @@ Links shared.audit_log rows written by shared.audit_row_trigger() to the plannin
 | `audit_log_id` | bigint |  |  | `shared.audit_log.audit_log_id` (cascade) |  |
 | `table_name` | text |  |  |  |  |
 | `record_key` | text |  |  |  |  |
-| `fork_id` | integer | yes |  |  |  |
+| `plan_id` | integer | yes |  |  | Plan the audited row belongs to, if any. |
 | `area_id` | integer | yes |  |  |  |
 
 Constraints: primary key (audit_log_id).
@@ -335,7 +335,7 @@ Links management events to the individual trees they affected.
 | `management_event_id` | integer |  |  | `shared.management_events.management_event_id` (cascade) |  |
 | `tree_id` | integer |  |  | `trees.trees.tree_id` (cascade) |  |
 | `harvest_cause` | character varying(50) | yes |  |  | Why the tree was removed: planned (regular management), windthrow, biotic, skid_road. NULL for events that do not remove the tree. |
-| `fork_id` | integer | yes |  | `management.forks.fork_id` (set null) | The fork the removal was planned in, if any. |
+| `plan_id` | integer | yes |  | `management.plans.plan_id` (set null) | The plan the removal was planned in, if any. |
 | `notes` | text | yes |  |  |  |
 
 Constraints: `CHECK (((harvest_cause)::text = ANY ((ARRAY['planned'::character varying, 'windthrow'::character varying, 'biotic'::character varying, 'skid_road'::character varying])::text[])))`; primary key (management_event_id, tree_id).
@@ -553,9 +553,27 @@ USDA soil classification reference table
 
 Constraints: `CHECK (((soil_type_name)::text = ANY (ARRAY[('Alfisol'::character varying)::text, ('Andisol'::character varying)::text, ('Aridisol'::character varying)::text, ('Entisol'::character varying)::text, ('Gelisol'::character varying)::text, ('Histosol'::character varying)::text, ('Inceptisol'::character varying)::text, ('Mollisol'::character varying)::text, ('Oxisol'::character varying)::text, ('Spodosol'::character varying)::text, ('Ultisol'::character varying)::text, ('Vertisol'::character varying)::text])))`; primary key (soil_type_id); unique (soil_type_name).
 
-### shared.species
+### shared.strata
 
-Tree species reference with growth characteristics
+Strata of a stratified sampling design, with their area. A plot's stratum must belong to the plot's design.
+
+| Column | Type | Null | Default | References | Description |
+|---|---|---|---|---|---|
+| `stratum_id` | integer |  | serial |  |  |
+| `sampling_design_id` | integer |  |  | `shared.sampling_designs.sampling_design_id` (cascade) |  |
+| `stratum_name` | character varying(200) |  |  |  |  |
+| `area_ha` | numeric(14,4) | yes |  |  | Stratum area in hectares; stratified estimators weight by it. |
+| `description` | text | yes |  |  |  |
+| `created_at` | timestamp with time zone | yes | `now()` |  |  |
+| `updated_at` | timestamp with time zone | yes | `now()` |  |  |
+| `created_by` | character varying(200) | yes |  |  |  |
+| `updated_by` | character varying(200) | yes |  |  |  |
+
+Constraints: `CHECK ((area_ha > (0)::numeric))`; primary key (stratum_id); unique (sampling_design_id, stratum_name); unique (stratum_id, sampling_design_id).
+
+### shared.taxa
+
+Tree taxa reference with growth characteristics
 
 | Column | Type | Null | Default | References | Description |
 |---|---|---|---|---|---|
@@ -575,24 +593,6 @@ Tree species reference with growth characteristics
 | `leaf_type` | character varying(20) | yes |  |  | Leaf habit: needleleaf (conifers, larch included) or broadleaf. Independent of is_deciduous. Matches the Copernicus Dominant Leaf Type classes. |
 
 Constraints: `CHECK (((growth_rate)::text = ANY (ARRAY[('very_slow'::character varying)::text, ('slow'::character varying)::text, ('moderate'::character varying)::text, ('fast'::character varying)::text, ('very_fast'::character varying)::text])))`; `CHECK (((leaf_type)::text = ANY ((ARRAY['needleleaf'::character varying, 'broadleaf'::character varying])::text[])))`; `CHECK (((shade_tolerance)::text = ANY (ARRAY[('very_low'::character varying)::text, ('low'::character varying)::text, ('moderate'::character varying)::text, ('high'::character varying)::text, ('very_high'::character varying)::text])))`; primary key (species_id); unique (scientific_name).
-
-### shared.strata
-
-Strata of a stratified sampling design, with their area. A plot's stratum must belong to the plot's design.
-
-| Column | Type | Null | Default | References | Description |
-|---|---|---|---|---|---|
-| `stratum_id` | integer |  | serial |  |  |
-| `sampling_design_id` | integer |  |  | `shared.sampling_designs.sampling_design_id` (cascade) |  |
-| `stratum_name` | character varying(200) |  |  |  |  |
-| `area_ha` | numeric(14,4) | yes |  |  | Stratum area in hectares; stratified estimators weight by it. |
-| `description` | text | yes |  |  |  |
-| `created_at` | timestamp with time zone | yes | `now()` |  |  |
-| `updated_at` | timestamp with time zone | yes | `now()` |  |  |
-| `created_by` | character varying(200) | yes |  |  |  |
-| `updated_by` | character varying(200) | yes |  |  |  |
-
-Constraints: `CHECK ((area_ha > (0)::numeric))`; primary key (stratum_id); unique (sampling_design_id, stratum_name); unique (stratum_id, sampling_design_id).
 
 ### shared.team_members
 
@@ -866,7 +866,7 @@ Per-tree forest growth projections from SILVA, FVS, iLand, or manual estimation.
 | `location_id` | integer | yes |  | `shared.locations.location_id` (cascade) |  |
 | `plot_id` | integer | yes |  | `shared.plots.plot_id` (set null) |  |
 | `scenario_id` | integer | yes |  | `shared.scenarios.scenario_id` (set null) |  |
-| `species_id` | integer | yes |  | `shared.species.species_id` (set null) |  |
+| `species_id` | integer | yes |  | `shared.taxa.species_id` (set null) |  |
 | `simulator_name` | character varying(100) |  |  |  |  |
 | `simulator_version` | character varying(50) | yes |  |  |  |
 | `projection_year` | integer |  |  |  | Calendar year this projection describes. |
@@ -906,7 +906,7 @@ One tree as detected or measured by one campaign: the input of re-identification
 | `observed_on` | date | yes |  |  |  |
 | `position` | geometry(Point,4326) | yes |  |  | Stem position as observed, WGS84. NULL when the observation is a tree row, which holds the position. |
 | `position_uncertainty_m` | numeric(6,3) | yes |  |  | Planimetric position uncertainty in metres, as the source states it. |
-| `species_id` | integer | yes |  | `shared.species.species_id` (set null) |  |
+| `species_id` | integer | yes |  | `shared.taxa.species_id` (set null) |  |
 | `dbh_cm` | numeric(6,2) | yes |  |  | DBH as observed, centimetres. NULL when the observation is a tree row. |
 | `height_m` | numeric(6,2) | yes |  |  | Height as observed, metres. NULL when the observation is a tree row. |
 | `source_attributes` | jsonb | yes |  |  | Source fields without a column of their own, as a JSON object keyed by the source's names. |
@@ -1136,7 +1136,7 @@ Changes to a tree between two inventories (harvest, corrections), one row per tr
 | `kind` | text |  |  |  |  |
 | `source` | text |  | `'app'::text` |  |  |
 | `event_date` | date |  |  |  |  |
-| `fork_id` | integer | yes |  | `management.forks.fork_id` (set null) |  |
+| `plan_id` | integer | yes |  | `management.plans.plan_id` (set null) |  |
 | `management_event_id` | integer | yes |  | `shared.management_events.management_event_id` (set null) |  |
 | `state` | text |  | `'active'::text` |  |  |
 | `state_note` | text | yes |  |  |  |
@@ -1204,7 +1204,7 @@ Tree measurement and simulation records with spatial positions
 | `scenario_id` | integer | yes |  | `shared.scenarios.scenario_id` (set null) |  |
 | `variant_type_id` | integer |  |  | `shared.variant_types.variant_type_id` |  |
 | `process_id` | integer | yes |  | `shared.processes.process_id` (set null) |  |
-| `species_id` | integer | yes |  | `shared.species.species_id` (set null) |  |
+| `species_id` | integer | yes |  | `shared.taxa.species_id` (set null) |  |
 | `tree_status_id` | integer | yes |  | `trees.tree_status.tree_status_id` |  |
 | `branching_pattern_id` | integer | yes |  | `trees.branching_patterns.branching_pattern_id` |  |
 | `bark_characteristic_id` | integer | yes |  | `trees.bark_characteristics.bark_characteristic_id` |  |
@@ -1604,7 +1604,7 @@ Dead wood inventory including standing dead, fallen logs, stumps, and branches
 | `location_id` | integer |  |  | `shared.locations.location_id` (cascade) |  |
 | `plot_id` | integer | yes |  | `shared.plots.plot_id` (set null) |  |
 | `tree_id` | integer | yes |  | `trees.trees.tree_id` (set null) | Optional link to known dead tree record |
-| `species_id` | integer | yes |  | `shared.species.species_id` (set null) |  |
+| `species_id` | integer | yes |  | `shared.taxa.species_id` (set null) |  |
 | `wood_type` | character varying(50) |  |  |  | Type of dead wood: standing, fallen, stump, or branch |
 | `length_m` | numeric(6,2) | yes |  |  |  |
 | `diameter_cm` | numeric(6,2) | yes |  |  | Diameter in centimetres: at the base (thick end) for lying pieces and stumps, at breast height for standing dead trees. |
@@ -1655,7 +1655,7 @@ Regeneration tallies: live and dead counts per species and size class on a surve
 | `location_id` | integer |  |  | `shared.locations.location_id` (cascade) |  |
 | `plot_id` | integer | yes |  | `shared.plots.plot_id` (set null) | The plot the tally was made in. The survey area is survey_area_m2, else the plot's area_m2 (or the nearest enclosing plot's). |
 | `campaign_id` | integer | yes |  | `shared.campaigns.campaign_id` (set null) |  |
-| `species_id` | integer | yes |  | `shared.species.species_id` (set null) |  |
+| `species_id` | integer | yes |  | `shared.taxa.species_id` (set null) |  |
 | `size_class` | character varying(20) |  |  |  | seedling \| sapling, as the protocol defines them (e.g. Pathfinder: seedlings on 12 x 12 m, saplings on 0.01 ha). |
 | `live_count` | integer |  | `0` |  | Live individuals counted. |
 | `dead_count` | integer |  | `0` |  | Dead individuals counted. |
@@ -1675,9 +1675,9 @@ Constraints: `CHECK ((dead_count >= 0))`; `CHECK ((live_count >= 0))`; `CHECK ((
 
 ## management
 
-Planning areas, planning variants (forks), drawn features, thinning marks, fork locks
+Planning areas, plans, drawn features, crop-tree and removal marks, plan locks
 
-[`areas`](#managementareas) · [`feature_types`](#managementfeature_types) · [`features`](#managementfeatures) · [`fork_locks`](#managementfork_locks) · [`forks`](#managementforks) · [`thinning_runs`](#managementthinning_runs) · [`thinning_trees`](#managementthinning_trees)
+[`areas`](#managementareas) · [`feature_types`](#managementfeature_types) · [`features`](#managementfeatures) · [`plan_locks`](#managementplan_locks) · [`plans`](#managementplans) · [`thinning_parameters`](#managementthinning_parameters) · [`tree_marks`](#managementtree_marks)
 
 ### management.areas
 
@@ -1697,7 +1697,7 @@ Constraints: primary key (area_id).
 
 ### management.feature_types
 
-Kinds of features drawn in a fork. Fixed ids, read by the Shiny app.
+Kinds of features drawn in a plan. Fixed ids, read by the Shiny app.
 
 | Column | Type | Null | Default | References | Description |
 |---|---|---|---|---|---|
@@ -1709,12 +1709,12 @@ Constraints: primary key (feature_type_id); unique (feature_type_name).
 
 ### management.features
 
-Areas and lines drawn in a fork: skid roads, windthrow/biotic damage polygons, crop-tree buffers.
+Areas and lines drawn in a plan: skid roads, windthrow/biotic damage polygons, crop-tree buffers.
 
 | Column | Type | Null | Default | References | Description |
 |---|---|---|---|---|---|
 | `feature_id` | integer |  | identity |  |  |
-| `fork_id` | integer |  |  | `management.forks.fork_id` (cascade) |  |
+| `plan_id` | integer |  |  | `management.plans.plan_id` (cascade) |  |
 | `feature_type_id` | smallint |  |  | `management.feature_types.feature_type_id` |  |
 | `skid_width_m` | double precision | yes |  |  |  |
 | `skid_distance_m` | double precision | yes |  |  |  |
@@ -1725,61 +1725,61 @@ Areas and lines drawn in a fork: skid roads, windthrow/biotic damage polygons, c
 
 Constraints: primary key (feature_id).
 
-### management.fork_locks
+### management.plan_locks
 
-Check-out lock per fork, held by the editing session. Taken, refreshed and released through management.fork_lock_acquire/_heartbeat/_release.
+Check-out lock per plan, held by the editing session. Taken, refreshed and released through management.plan_lock_acquire/_heartbeat/_release.
 
 | Column | Type | Null | Default | References | Description |
 |---|---|---|---|---|---|
-| `fork_id` | integer |  |  | `management.forks.fork_id` (cascade) |  |
+| `plan_id` | integer |  |  | `management.plans.plan_id` (cascade) |  |
 | `locked_by` | character varying(200) |  |  |  | auth.uid() of the holder; for a caller without a user token, the name it passed. |
 | `session_id` | text |  |  |  |  |
 | `locked_at` | timestamp with time zone |  | `now()` |  |  |
 | `heartbeat_at` | timestamp with time zone |  | `now()` |  |  |
 
-Constraints: primary key (fork_id).
+Constraints: primary key (plan_id).
 
-### management.forks
+### management.plans
 
-Planning variant ("fork") of a management area.
+Plan (planning variant) of a management area.
 
 | Column | Type | Null | Default | References | Description |
 |---|---|---|---|---|---|
-| `fork_id` | integer |  | identity |  |  |
+| `plan_id` | integer |  | identity |  |  |
 | `area_id` | integer |  |  | `management.areas.area_id` (cascade) |  |
 | `base_variant_id` | integer |  |  | `shared.variants.variant_id` | shared.variants row whose trees the plan was made on. Same site as the area. |
 | `scenario_id` | integer | yes |  | `shared.scenarios.scenario_id` | Optional shared.scenarios row the plan works towards (e.g. crop_tree_thinning). Same site as the area. |
 | `description` | text | yes |  |  |  |
-| `is_committed` | boolean |  | `false` |  | The fork has been applied. Marks of a committed fork no longer show in v_thinning_open. |
 | `created_at` | timestamp with time zone |  | `now()` |  |  |
 | `updated_at` | timestamp with time zone | yes |  |  |  |
 | `created_by` | character varying(200) | yes |  |  |  |
+| `status` | text |  | `'open'::text` |  | open: still being planned; applied: the harvest has been recorded (management.apply_plan). Marks of an applied plan no longer show in v_thinning_open. |
 
-Constraints: primary key (fork_id).
+Constraints: `CHECK ((status = ANY (ARRAY['open'::text, 'applied'::text])))`; primary key (plan_id).
 
-### management.thinning_runs
+### management.thinning_parameters
 
-Parameters of the thinning run per fork (target diameter per species, upper storey, Hegyi factor, quality classes), so a saved thinning can be reopened with the values it was computed with.
+Parameters of the thinning per plan (target diameter per species, upper storey, Hegyi factor, quality classes), so a saved thinning can be reopened with the values it was computed with.
 
 | Column | Type | Null | Default | References | Description |
 |---|---|---|---|---|---|
-| `fork_id` | integer |  |  | `management.forks.fork_id` (cascade) |  |
+| `plan_id` | integer |  |  | `management.plans.plan_id` (cascade) |  |
 | `params` | jsonb |  |  |  |  |
 | `created_at` | timestamp with time zone |  | `now()` |  |  |
 | `created_by` | character varying(200) | yes |  |  |  |
 
-Constraints: primary key (fork_id).
+Constraints: primary key (plan_id).
 
-### management.thinning_trees
+### management.tree_marks
 
-Crop trees and removal marks per fork. A mark never changes the tree; it takes effect when the harvest is recorded.
+Crop trees and removal marks per plan. A mark never changes the tree; it takes effect when the harvest is recorded.
 
 | Column | Type | Null | Default | References | Description |
 |---|---|---|---|---|---|
-| `fork_id` | integer |  |  | `management.forks.fork_id` (cascade) |  |
-| `tree_entity_id` | uuid |  |  |  | trees.trees.tree_entity_id: the tree across all its versions. Must exist in the fork's base variant. |
-| `role` | text |  |  |  |  |
-| `z_tree_entity_id` | uuid | yes |  |  |  |
+| `plan_id` | integer |  |  | `management.plans.plan_id` (cascade) |  |
+| `tree_entity_id` | uuid |  |  |  | trees.trees.tree_entity_id: the tree across all its versions. Must exist in the plan's base variant. |
+| `role` | text |  |  |  | crop_tree: stays and is favoured; removal: competitor marked for removal. |
+| `crop_tree_entity_id` | uuid | yes |  |  | For a removal: the crop tree it competes with. |
 | `quality_rvr` | character(1) | yes |  |  |  |
 | `dbh_cm` | double precision | yes |  |  |  |
 | `df24_group` | text | yes |  |  |  |
@@ -1790,7 +1790,7 @@ Crop trees and removal marks per fork. A mark never changes the tree; it takes e
 | `created_at` | timestamp with time zone |  | `now()` |  |  |
 | `created_by` | character varying(200) | yes |  |  |  |
 
-Constraints: `CHECK ((role = ANY (ARRAY['z'::text, 'removal'::text])))`; primary key (fork_id, tree_entity_id).
+Constraints: `CHECK ((role = ANY (ARRAY['crop_tree'::text, 'removal'::text])))`; primary key (plan_id, tree_entity_id).
 
 ## field
 
@@ -1844,8 +1844,8 @@ Constraints: primary key (survey_uuid).
 | `imagery.v_deadwood` | Dead wood polygons of active analyses, with their orthophoto. |
 | `imagery.v_ortho_analyses` | Active analyses per orthophoto, newest first. |
 | `imagery.v_orthophotos` | Active orthophotos for the map, newest first, with the site name and the bbox as four numbers. |
-| `management.v_fork_locks` | Current fork locks; is_stale = heartbeat older than 10 minutes, so the lock can be taken over. |
-| `management.v_thinning_open` | Marks of forks not yet applied, with the position of each tree in the fork's base variant. Harvested trees drop out. |
+| `management.v_plan_locks` | Current plan locks; is_stale = heartbeat older than 10 minutes, so the lock can be taken over. |
+| `management.v_thinning_open` | Marks of plans not yet applied, with the position of each tree in the plan's base variant. Harvested trees drop out. |
 | `point_clouds.processing_lineage` | Recursive view showing point cloud processing lineage and depth |
 | `sensor.active_sensors_status` | Active sensors with their latest reading information |
 | `sensor.sensor_tree_view` | View showing relationships between sensors and trees with detailed information |
@@ -1885,7 +1885,6 @@ portal's API page.
 | `entity_matches` | Every re-identification decision, superseded ones included. Writable by contributors; revise by inserting a decision that supersedes the current one. |
 | `environments` | Public API view for environments table |
 | `field_trees` |  |
-| `fork_locks` | Current fork locks (management.v_fork_locks). Read-only; lock through the fork_lock_* functions. |
 | `geometric_crown_solids` | Public API view for geometric crown solids lookup table |
 | `ground_vegetation` | Public API view for ground vegetation surveys |
 | `growth_forms` | Public API view for growth forms lookup table |
@@ -1899,9 +1898,13 @@ portal's API page.
 | `management_events` | Public API view for forest management events |
 | `management_events_trees` | Trees affected by management events (shared.management_events_trees). |
 | `management_feature_types` | Kinds of drawn features (management.feature_types). |
-| `management_features` | Features drawn in a fork (management.features). |
-| `management_forks` | Planning variants of management areas (management.forks). |
+| `management_features` | Features drawn in a plan (management.features). |
+| `management_plan_locks` | Current plan locks (management.v_plan_locks). Read-only; lock through the plan_lock_* functions. |
+| `management_plans` | Plans of management areas (management.plans). |
 | `management_regimes` | Management axis of scenarios: id + name + description + the silvaR thinning preset (silva_rules). Regime 0 holds no trees. |
+| `management_thinning_open` | Open marks with tree positions (management.v_thinning_open). Read-only. |
+| `management_thinning_parameters` | Thinning parameters per plan (management.thinning_parameters). |
+| `management_tree_marks` | Crop-tree and removal marks per plan (management.tree_marks). |
 | `observations` | Trees as detected or measured by one campaign, the input of re-identification. Writable by contributors. |
 | `ortho_analyses` | Analysis runs on orthophotos (imagery.ortho_analyses). |
 | `orthophotos` | Drone orthophoto catalog (imagery.orthophotos). |
@@ -1923,14 +1926,11 @@ portal's API page.
 | `sensors` | Public API view for sensors table |
 | `shoot_elongation_types` | Public API view for shoot elongation types lookup table |
 | `simulation_runs` | One row per growth simulation run: identity, configuration and the size of the trajectory it produced. Backed by trees.simulation_runs; counts aggregated from trees.growth_simulations. |
-| `species` | Public API view for tree species reference table |
+| `species` | Public API view for the taxa reference table (shared.taxa). |
 | `stand_summaries` | Per-hectare stand values of every variant for each sampling design of its site, all species (by_species false) and per species: estimate, standard error, relative standard error %, margin of error and sampling error % at 95 %, confidence interval, units, area and total. Census designs have no sampling error. Filter on variant_id; other confidence levels via /rpc/estimate_stand. |
 | `stems` | Public API view for tree stems table |
 | `strata` | Strata of stratified sampling designs, with area. |
 | `teams` | Teams that own datasets. Readable by everyone; curators create and change them. |
-| `thinning_open` | Open marks with tree positions (management.v_thinning_open). Read-only. |
-| `thinning_runs` | Thinning run parameters per fork (management.thinning_runs). |
-| `thinning_trees` | Crop-tree and removal marks per fork (management.thinning_trees). |
 | `tree_change_conflicts` |  |
 | `tree_changes` |  |
 | `tree_expansion_factors` | Trees per hectare each tree stands for (shared.expansion_factor_ha on the main stem's DBH), with the plot's design, stratum and sampling weight. Filter on variant_id. NULL where the plot has no area or design. |

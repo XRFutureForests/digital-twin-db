@@ -25,7 +25,7 @@ underneath it.
 | `class` | `gml::CodeType [0..1]` | — | **Gap**, see §2 |
 | `function` | `gml::CodeType [0..*]` | — | **Gap**, see §2 |
 | `usage` | `gml::CodeType [0..*]` | — | **Gap**, see §2 |
-| `species` | `gml::CodeType [0..1]` | `species_id` → `shared.species` | Richer — normalised, GBIF-linked |
+| `species` | `gml::CodeType [0..1]` | `species_id` → `shared.taxa` | Richer — normalised, GBIF-linked |
 | `height` | `gml::LengthType [0..1]` | `height_m` | Direct |
 | `trunkDiameter` | `gml::LengthType [0..1]` | `trees.stems.dbh_cm` (per stem) | Richer — CityGML has one trunk diameter per tree; multi-stem aggregation rule resolved in §7 |
 | `crownDiameter` | `gml::LengthType [0..1]` | `crown_width_m` | Direct |
