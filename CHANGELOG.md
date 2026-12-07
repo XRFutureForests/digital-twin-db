@@ -78,6 +78,13 @@ Changed:
 - `shared.refresh_all_lookups()` also refreshes `management.feature_types`; the CSV is baked into
   the db image, so rebuild the image before applying the migrations to a running database.
 
+Fixed:
+- Signed-in users could not create, change or delete marks, features, thinning parameters or
+  plan locks ("permission denied for function can_edit_plan"), and the review list
+  `trees.v_tree_change_conflicts` could not be read ("permission denied for function
+  survey_attr"): both functions are called as the client role and lacked `EXECUTE` (migration
+  `20261207110000`).
+
 **Conda env named after the repo**
 
 Changed:
