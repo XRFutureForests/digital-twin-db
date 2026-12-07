@@ -26,9 +26,10 @@ flowchart LR
     VAR --> TR["Tree<br/><i>one row per tree per variant,<br/>persistent tree_entity_id</i>"]
     TR --> ST["Stems<br/><i>DBH</i>"]
     TR --> STR["QSMs, branch graph,<br/>roots, crown profile"]
-    SP["Species"] --> TR
+    SP["Taxa<br/><i>species</i>"] --> TR
     CA["Campaign<br/><i>collection event</i>"] --> TR
     PR["Process<br/><i>method, version, parameters</i>"] -.-> TR
+    TR --> CHG["Tree changes<br/><i>harvests, corrections<br/>between inventories</i>"]
     LOC --> SEN["Sensors"] --> RD["Readings"]
     SEN -.-> TR
     LOC --> ENV["Environments<br/><i>climate, soil per period</i>"]
@@ -54,6 +55,15 @@ time X" in one flat query. It also means **every query against trees must filter
 because a measured tree sits beside its projections. Point clouds and environments attach to
 a scenario rather than to a single variant.
 
+A variant shows the forest **as it was measured or projected**. What happens between two
+inventories does not create rows or variants: harvests and corrections go to
+`trees.tree_changes`, one row per tree and attribute, and the measured row stays as it is.
+The **current state** is the newest measurement of each tree with the changes in force laid
+over it: `trees.v_trees_current`, published as `public.field_trees`, and its non-harvested part
+`trees.v_trees_latest`. A new measurement, such as a QField survey or a new inventory, is a
+new row in its own variant; it supersedes earlier corrections only for the attributes it
+measured (see [Changes between inventories and field surveys](#changes-between-inventories-and-field-surveys)).
+
 What other campaigns saw of a tree, such as a stem detected in a laser scan, is stored as an
 **observation** matched to that tree (`trees.observations`, `trees.entity_matches`), not as a
 second tree row, so a variant counts every physical tree once:
@@ -69,7 +79,8 @@ Model, query patterns and examples: [docs/variant-scenario-model.md](docs/varian
 | Campaign (`shared.campaigns`) | the collection event behind a measurement: `field_inventory`, `lidar_flight`, `drone_survey`, `sensor_deployment`, `manual_update` |
 | Process (`shared.processes`, `process_parameters`) | the method, version and parameters behind every derived or simulated value, through `process_id` |
 | Attribute provenance (`shared.attribute_provenance`) | source, version, licence and fetch time of each acquired site attribute |
-| Audit log | every field changed by an `UPDATE` on trees, stems, phenology, environments and point clouds, with the account, API role or database role that changed it and the reason; readable by curators |
+| Tree changes (`trees.tree_changes`) | harvests and corrections made between two inventories, one row per tree and attribute, each against the tree row it was read from; measured rows are never overwritten |
+| Audit log | every field changed by an `UPDATE` on trees, stems, phenology, environments and point clouds, and every insert, update and delete on the planning tables, with the account, API role or database role that changed it and the reason; readable by curators |
 
 Details: [docs/derived-value-provenance.md](docs/derived-value-provenance.md),
 [docs/run-provenance.md](docs/run-provenance.md).
@@ -100,7 +111,10 @@ CityGML-conformant tree model of Ambarwari et al. (2024):
 
 The domain tables live in the ten schemas; the `public` schema holds only views, and
 PostgREST serves each of them as `/rest/v1/<view>`. There are pass-through views over single
-tables (`trees`, `stems`, `sensors`, `species`, …), composite views (`variants`,
+tables (`trees`, `stems`, `sensors`, `species` over `shared.taxa`, …), the planning views
+with the `management_` prefix (`management_areas`, `management_plans`, `management_tree_marks`,
+`management_thinning_open`, …), the field views (`field_trees`, `tree_surveys`, `tree_changes`,
+`tree_change_conflicts`), composite views (`variants`,
 `growth_simulations`, `job_status`), and flat `ue_*` views (`ue_trees`, `ue_sensors`,
 `ue_climate`, …) for game engines and other clients that cannot join. Bulk and multi-step
 writes go through RPCs.
@@ -117,8 +131,8 @@ Row-level security decides every request from the caller's token:
 |--------|-----|
 | anonymous | read every public view |
 | account without a role | the same, plus their own job history |
-| `contributor` | add field data; create and edit metadata (species, plots, sensors, campaigns, …); request model runs |
-| `curator` | also correct and delete field data; create accounts and grant `contributor` |
+| `contributor` | add field data and field surveys; record tree corrections and harvests; create plans, read drafts and change or delete their own plans; create and edit metadata (species, plots, sensors, campaigns, …); request model runs |
+| `curator` | also correct and delete field data; resolve conflicts between field surveys and tree changes; change or delete any plan; create accounts and grant `contributor` |
 | `admin` | also grant `curator` and `admin` |
 | `service_role` (connectors) | the bulk RPCs for sensors, readings and site data |
 
@@ -153,11 +167,72 @@ Model, formulas and limits: [docs/sampling-designs-and-stand-summaries.md](docs/
 Writing from scripts with a user account, and what a valid tree row needs:
 [docs/data-access-guide.md](docs/data-access-guide.md).
 
+### Forest management planning
+
+The `management` schema holds what is planned, not what happened: planning never changes a
+tree.
+
+```mermaid
+flowchart LR
+    AREA["Management area<br/><i>polygon on a site</i>"] --> PLAN["Plan<br/><i>planned on one variant,<br/>open or applied</i>"]
+    PLAN --> FEAT["Features<br/><i>skid roads, damage polygons,<br/>crop-tree buffers</i>"]
+    PLAN --> MARK["Tree marks<br/><i>crop trees and removals,<br/>by tree_entity_id</i>"]
+    PLAN --> PAR["Thinning parameters"]
+    PLAN -- "apply_plan()" --> CHG["Tree changes<br/><i>harvest</i>"]
+    PLAN -- "apply_plan()" --> PHV["Post-harvest variant<br/><i>start of a SILVA run</i>"]
+```
+
+A plan belongs to a management area and records the variant it was planned on. A management
+area can hold several plans, so foresters can compare alternatives for the same stand.
+Crop-tree and removal marks point at the physical tree (`tree_entity_id`), so they survive a
+new inventory. A new plan is a draft that only contributors read; once published
+(`is_published`), everyone sees it. While someone edits a plan, a check-out lock
+(`plan_lock_acquire` / `_heartbeat` / `_release`) keeps others out.
+
+`management.apply_plan()` is the only way a plan becomes `applied`. It books the marked
+removals as harvests in `trees.tree_changes`, linked to the plan, and writes a post-harvest
+variant: a child of the base variant with every harvested tree taken out, the start state for
+a growth projection of that plan (`post_harvest_variant_id`). Marks follow the dataset access
+levels and are hidden with their tree.
+
+### Changes between inventories and field surveys
+
+A measured tree row is never edited after the fact. When a tree is harvested or a value turns
+out to be wrong between two inventories, the change is stored as its own row in
+`trees.tree_changes`, one row per tree and attribute. Each change records the tree row it was
+made against and the value its author saw. `trees.v_trees_current` lays the changes in force
+over the newest measurement of each tree and marks harvested trees and open conflicts;
+`trees.v_trees_latest` is the same without the harvested trees.
+
+Two people may work on the same tree at the same time. `trees.record_corrections()` therefore
+compares the value the author saw with the value the tree shows now, and refuses the correction
+(SQLSTATE 40001) if they differ. Nobody overwrites someone else's change without having seen it.
+
+A new inventory does not wipe out what happened before it. Its measured row supersedes earlier
+corrections only for the attributes it actually measured; the other corrections stay in force.
+If the inventory finds a tree that was already booked as harvested, the database does not decide
+which is right, but records a conflict.
+
+Field surveys from QField work the same way. The plugin takes the current state of each tree
+into the field, and every survey it uploads to `field.tree_surveys` carries the values the
+device saw alongside the new ones. Surveys are insert-only, so a device that syncs twice does
+no harm. A trigger compares three values per attribute: what the device saw, what the database
+holds now and what was measured in the field. If the field value matches what the device saw,
+the current state stays. If only the field changed, the field value is taken. If both the field
+and the database changed since the device packed its data, DBH and height from the field win,
+because they are a new measurement; differing species, status, quality or position become a
+conflict. Until a curator resolves it through `trees.resolve_change_conflict()`, the earlier
+change stays in force. Contributors may record changes and surveys; only curators and admins
+resolve conflicts.
+
 ## Bringing data in
 
 | Data | Path in |
 |------|---------|
 | Field inventory | the 24-column CSV template [data/templates/trees_import_template.csv](data/templates/trees_import_template.csv) (only `LocationID`, `Latitude`, `Longitude` are required) through `scripts/import/import_trees.py --variant <forest state>`, or the data page of a running portal (form or pasted CSV). Every tree belongs to a forest state, so the variant exists first. Preparing your own CSV: [DATA_PREPARATION_GUIDE.md](data/templates/DATA_PREPARATION_GUIDE.md) |
+| Field surveys | the QField plugin writes to `public.tree_surveys`; the database merges each survey into the current tree state (see [Changes between inventories and field surveys](#changes-between-inventories-and-field-surveys)) |
+| Corrections, harvests, plans | the planning app writes plans, marks and corrections; `apply_plan()` books the harvest |
+| Drone orthophotos | one row per flight in `imagery.orthophotos` with the tile URL; the rasters stay on the tile server |
 | Single trees from LiDAR | derived by a point-cloud processing platform such as [3dtrees.earth](https://3dtrees.earth) and pushed in as measured trees with their campaign and process (being built) |
 | Sensor time series | provider-agnostic RPCs `bulk_upsert_sensors` and `bulk_insert_readings`, idempotent on `(sensor_id, timestamp)`; one small connector per provider |
 | Site attributes, climate, soil | RPCs `set_location_attributes` and `upsert_environment`, with provenance per value |
@@ -186,8 +261,8 @@ The stack is PostgreSQL + PostGIS, PostgREST, GoTrue auth with row-level securit
 S3-compatible storage API and Supabase Studio.
 
 A fresh start is **schema only**: schemas, indexes, constraints, policies, audit functions, API
-views and reference data (species, soil types, climate zones, loaded from CSV), with empty user
-tables. Data is a separate, deliberate import. Because the lookups live in CSV, a data fix in
+views and reference data (taxa, soil types, climate zones, planning feature types, loaded
+from CSV), with empty user tables. Data is a separate, deliberate import. Because the lookups live in CSV, a data fix in
 a lookup table needs both a migration and the CSV, or the next rebuild reverts it. Schema
 history is in `supabase/migrations/`; the change workflow is in [AGENTS.md](AGENTS.md).
 
@@ -206,8 +281,9 @@ lets you browse and download any table without an account, add data with a contr
 account, request model runs, and read a developer guide; the API is at
 `https://dt.unr.uni-freiburg.de/db/rest/v1/`. Accounts are created by your team's curator.
 
-In the lab's own pipeline, connectors feed the database and the twin is shown in Unreal Engine
-VR and R Shiny dashboards:
+In the lab's own pipeline, connectors feed the database, foresters plan and survey through an
+R Shiny planning app and a QField plugin, and the twin is shown in Unreal Engine VR and R Shiny
+dashboards:
 
 ```mermaid
 flowchart TB
@@ -219,6 +295,10 @@ flowchart TB
         SV["silva-connector<br/>growth projections"]
     end
     DB[("digital-twin-db")]
+    subgraph RW["reads and writes"]
+        PA["R Shiny planning app<br/>plans, marks, corrections, harvests"]
+        QF["QField plugin<br/>trees out to the device,<br/>field surveys back"]
+    end
     subgraph OUT["reads out"]
         UE["Unreal Engine VR<br/>ue_* views"]
         DASH["R Shiny dashboards"]
@@ -226,12 +306,15 @@ flowchart TB
     end
     IMP & LID & AQ & OD --> DB
     SV -- "libpq, one transaction" --> DB
+    PA & QF <--> DB
     DB --> UE & DASH & API
 ```
 
 Two of these consumers reach past the public views on purpose: silva-connector writes the
 base tables in one transaction, and the dashboards read them directly. The reasons are in
-[AGENTS.md](AGENTS.md#consumers-that-read-base-tables-directly).
+[AGENTS.md](AGENTS.md#consumers-that-read-base-tables-directly). The planning app connects as
+its own role `planning_app` and sets the signed-in user's claims, like PostgREST, so row-level
+security decides its writes the same way as for the API.
 
 ## Documentation
 
