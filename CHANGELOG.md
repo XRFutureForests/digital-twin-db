@@ -70,6 +70,11 @@ Added:
   its own. Created without a login; each host sets a password (RUNBOOK).
 
 Changed:
+- Thinning parameters and marks written by the planning app before its switch to English keys
+  are rewritten in place (migration `20261207100000`): `mean_per_z` → `mean_per_crop`,
+  `max_per_z` → `max_per_crop`, `ansatz_mode` → `approach_mode`, `ignore_area_forks` →
+  `ignore_area_plans`, the Df-24 group names in `params` and `tree_marks.df24_group`, and the
+  values of `marketing` and `storm_risk`. Idempotent; databases without such rows are unchanged.
 - `shared.refresh_all_lookups()` also refreshes `management.feature_types`; the CSV is baked into
   the db image, so rebuild the image before applying the migrations to a running database.
 
