@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Planning app stands**
+
+Added:
+- `management.planning_locations` names the stands the planning app offers (seeded with
+  `ecosense` and `mathisle`); the app filters its stand list on it. Curators add or remove
+  rows, everyone can read them.
+
 **Tree matching on import** (XRFF-728)
 
 Added:
