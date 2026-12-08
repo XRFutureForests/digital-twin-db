@@ -1,7 +1,7 @@
 # Data Dictionary
 
 > **Generated** by `scripts/utils/generate_schema_docs.py` from the database, as of migration
-> `20261201130000_management_audit_and_display_names`. Do not edit by hand: change the schema (and its `COMMENT ON`s) with a
+> `20261208100000_planning_locations`. Do not edit by hand: change the schema (and its `COMMENT ON`s) with a
 > migration, then regenerate. The descriptions are the comments stored in the database.
 > How the schemas fit together, conventions and design notes: [database-schema.md](database-schema.md).
 
@@ -18,7 +18,7 @@ same name in `public` (listed at the end); write and read through those.
 | [`imagery`](#imagery) | 4 | Images |
 | [`forest_floor`](#forest_floor) | 3 | Plot-level dead wood and ground vegetation surveys |
 | [`biodiversity`](#biodiversity) | 1 | Site checklists of recorded taxa (GBIF, Natura 2000) |
-| [`management`](#management) | 7 | Planning areas, planning variants (plans), drawn features, tree marks, plan locks |
+| [`management`](#management) | 8 | Planning areas, planning variants (plans), drawn features, tree marks, plan locks |
 | [`field`](#field) | 1 | Field surveys uploaded from QField, merged into trees by a trigger |
 
 ## shared
@@ -176,7 +176,7 @@ Data collection campaigns (LiDAR flights, field inventories, sensor deployments)
 | `citation` | text | yes |  |  | How to cite the dataset. |
 | `doi` | character varying(255) | yes |  |  | DOI of the dataset, if published (e.g. 10.5281/zenodo.123). |
 
-Constraints: `CHECK (((access_level)::text = ANY (ARRAY[('public'::character varying)::text, ('campus'::character varying)::text, ('registered'::character varying)::text, ('team'::character varying)::text])))`; `CHECK ((((access_level)::text <> 'team'::text) OR (owner_team_id IS NOT NULL)))`; `CHECK ((btrim((licence)::text) <> ''::text))`; `CHECK (((campaign_type)::text = ANY (ARRAY['lidar_flight'::text, 'field_inventory'::text, 'sensor_deployment'::text, 'drone_survey'::text, 'manual_update'::text, 'laser_scan'::text])))`; `CHECK (((end_date IS NULL) OR (end_date >= start_date)))`; primary key (campaign_id); unique (campaign_name).
+Constraints: `CHECK (((access_level)::text = ANY ((ARRAY['public'::character varying, 'campus'::character varying, 'registered'::character varying, 'team'::character varying])::text[])))`; `CHECK ((((access_level)::text <> 'team'::text) OR (owner_team_id IS NOT NULL)))`; `CHECK ((btrim((licence)::text) <> ''::text))`; `CHECK (((campaign_type)::text = ANY (ARRAY['lidar_flight'::text, 'field_inventory'::text, 'sensor_deployment'::text, 'drone_survey'::text, 'manual_update'::text, 'laser_scan'::text])))`; `CHECK (((end_date IS NULL) OR (end_date >= start_date)))`; primary key (campaign_id); unique (campaign_name).
 
 ### shared.climate_pathways
 
@@ -259,7 +259,7 @@ Which trees a plot of this design records, by DBH range: within a fixed radius (
 | `created_by` | character varying(200) | yes |  |  |  |
 | `updated_by` | character varying(200) | yes |  |  |  |
 
-Constraints: `CHECK ((basal_area_factor_m2ha > (0)::numeric))`; `CHECK (((max_dbh_cm IS NULL) OR (max_dbh_cm > min_dbh_cm)))`; `CHECK ((min_dbh_cm >= (0)::numeric))`; `CHECK ((radius_m > (0)::numeric))`; `CHECK (((rule_type)::text = ANY (ARRAY[('fixed_radius'::character varying)::text, ('angle_count'::character varying)::text])))`; `CHECK (((((rule_type)::text = 'fixed_radius'::text) AND (radius_m IS NOT NULL) AND (basal_area_factor_m2ha IS NULL)) OR (((rule_type)::text = 'angle_count'::text) AND (basal_area_factor_m2ha IS NOT NULL) AND (radius_m IS NULL))))`; primary key (inclusion_rule_id).
+Constraints: `CHECK ((basal_area_factor_m2ha > (0)::numeric))`; `CHECK (((max_dbh_cm IS NULL) OR (max_dbh_cm > min_dbh_cm)))`; `CHECK ((min_dbh_cm >= (0)::numeric))`; `CHECK ((radius_m > (0)::numeric))`; `CHECK (((rule_type)::text = ANY ((ARRAY['fixed_radius'::character varying, 'angle_count'::character varying])::text[])))`; `CHECK (((((rule_type)::text = 'fixed_radius'::text) AND (radius_m IS NOT NULL) AND (basal_area_factor_m2ha IS NULL)) OR (((rule_type)::text = 'angle_count'::text) AND (basal_area_factor_m2ha IS NOT NULL) AND (radius_m IS NULL))))`; primary key (inclusion_rule_id).
 
 ### shared.locations
 
@@ -380,7 +380,7 @@ Sub-plot divisions within locations for detailed research grids
 | `sampling_weight` | numeric(12,6) |  | `1` |  | Sampling weight of this unit for the estimator (Open Foris Arena's weight); 1 = equal weight. Not part of the expansion factor. |
 | `area_source` | character varying(20) | yes |  |  | Where area_m2 comes from: surveyed (measured boundary) \| nominal (protocol size) \| convex_hull (hull of the stem positions, as silva-connector derives stand area). |
 
-Constraints: `CHECK ((area_m2 > (0)::numeric))`; `CHECK (((area_source)::text = ANY (ARRAY[('surveyed'::character varying)::text, ('nominal'::character varying)::text, ('convex_hull'::character varying)::text])))`; `CHECK (((parent_plot_id IS NULL) OR (parent_plot_id <> plot_id)))`; `CHECK ((sampling_weight > (0)::numeric))`; primary key (plot_id); unique (location_id, plot_name).
+Constraints: `CHECK ((area_m2 > (0)::numeric))`; `CHECK (((area_source)::text = ANY ((ARRAY['surveyed'::character varying, 'nominal'::character varying, 'convex_hull'::character varying])::text[])))`; `CHECK (((parent_plot_id IS NULL) OR (parent_plot_id <> plot_id)))`; `CHECK ((sampling_weight > (0)::numeric))`; primary key (plot_id); unique (location_id, plot_name).
 
 ### shared.process_metrics
 
@@ -523,7 +523,7 @@ One inventory protocol: how plots were chosen (strategy), which field manual and
 | `created_by` | character varying(200) | yes |  |  |  |
 | `updated_by` | character varying(200) | yes |  |  |  |
 
-Constraints: `CHECK ((dbh_measuring_height_m > (0)::numeric))`; `CHECK ((min_dbh_cm >= (0)::numeric))`; `CHECK ((reporting_area_ha > (0)::numeric))`; `CHECK (((strategy)::text = ANY (ARRAY[('census'::character varying)::text, ('simple_random'::character varying)::text, ('systematic'::character varying)::text, ('stratified_random'::character varying)::text, ('stratified_systematic'::character varying)::text, ('two_phase'::character varying)::text])))`; primary key (sampling_design_id); unique (design_name).
+Constraints: `CHECK ((dbh_measuring_height_m > (0)::numeric))`; `CHECK ((min_dbh_cm >= (0)::numeric))`; `CHECK ((reporting_area_ha > (0)::numeric))`; `CHECK (((strategy)::text = ANY ((ARRAY['census'::character varying, 'simple_random'::character varying, 'systematic'::character varying, 'stratified_random'::character varying, 'stratified_systematic'::character varying, 'two_phase'::character varying])::text[])))`; primary key (sampling_design_id); unique (design_name).
 
 ### shared.scenarios
 
@@ -634,7 +634,7 @@ Taxa: tree species and any other organism the twin records (species, genus, fami
 | `family` | character varying(60) | yes |  |  | Family (GBIF backbone). |
 | `genus` | character varying(60) | yes |  |  | Genus (GBIF backbone). |
 
-Constraints: `CHECK (((growth_rate)::text = ANY (ARRAY[('very_slow'::character varying)::text, ('slow'::character varying)::text, ('moderate'::character varying)::text, ('fast'::character varying)::text, ('very_fast'::character varying)::text])))`; `CHECK (((leaf_type)::text = ANY (ARRAY[('needleleaf'::character varying)::text, ('broadleaf'::character varying)::text])))`; `CHECK (((shade_tolerance)::text = ANY (ARRAY[('very_low'::character varying)::text, ('low'::character varying)::text, ('moderate'::character varying)::text, ('high'::character varying)::text, ('very_high'::character varying)::text])))`; primary key (taxon_id); unique (scientific_name).
+Constraints: `CHECK (((growth_rate)::text = ANY (ARRAY[('very_slow'::character varying)::text, ('slow'::character varying)::text, ('moderate'::character varying)::text, ('fast'::character varying)::text, ('very_fast'::character varying)::text])))`; `CHECK (((leaf_type)::text = ANY ((ARRAY['needleleaf'::character varying, 'broadleaf'::character varying])::text[])))`; `CHECK (((shade_tolerance)::text = ANY (ARRAY[('very_low'::character varying)::text, ('low'::character varying)::text, ('moderate'::character varying)::text, ('high'::character varying)::text, ('very_high'::character varying)::text])))`; primary key (taxon_id); unique (scientific_name).
 
 ### shared.team_members
 
@@ -854,7 +854,7 @@ Re-identification decisions: which physical tree (tree_entity_id) an observation
 | `created_at` | timestamp with time zone | yes | `now()` |  |  |
 | `created_by` | character varying(200) | yes |  |  |  |
 
-Constraints: `CHECK ((((decision)::text = 'ambiguous'::text) OR (tree_entity_id IS NOT NULL)))`; `CHECK (((decision)::text = ANY (ARRAY[('matched'::character varying)::text, ('new'::character varying)::text, ('ambiguous'::character varying)::text])))`; `CHECK (((score >= (0)::numeric) AND (score <= (1)::numeric)))`; `CHECK ((supersedes_entity_match_id <> entity_match_id))`; primary key (entity_match_id); unique (entity_match_id, observation_id).
+Constraints: `CHECK ((((decision)::text = 'ambiguous'::text) OR (tree_entity_id IS NOT NULL)))`; `CHECK (((decision)::text = ANY ((ARRAY['matched'::character varying, 'new'::character varying, 'ambiguous'::character varying])::text[])))`; `CHECK (((score >= (0)::numeric) AND (score <= (1)::numeric)))`; `CHECK ((supersedes_entity_match_id <> entity_match_id))`; primary key (entity_match_id); unique (entity_match_id, observation_id).
 
 ### trees.geometric_crown_solids
 
@@ -1777,7 +1777,7 @@ Regeneration tallies: live and dead counts per species and size class on a surve
 | `updated_by` | character varying(200) | yes |  |  |  |
 | `survey_area_m2` | numeric(10,2) | yes |  |  | Area the tally was counted on, in m2 (e.g. Pathfinder saplings: 100 m2 within the 0.25 ha plot). NULL = the whole plot's resolved area. Not a plot of its own: a plot with its own area would count as a tree sample unit. |
 
-Constraints: `CHECK ((dead_count >= 0))`; `CHECK ((live_count >= 0))`; `CHECK ((mean_height_m >= (0)::numeric))`; `CHECK (((size_class)::text = ANY (ARRAY[('seedling'::character varying)::text, ('sapling'::character varying)::text])))`; `CHECK (((source_attributes IS NULL) OR (jsonb_typeof(source_attributes) = 'object'::text)))`; `CHECK (((source_regeneration_id IS NULL) OR (campaign_id IS NOT NULL)))`; `CHECK ((survey_area_m2 > (0)::numeric))`; primary key (regeneration_id).
+Constraints: `CHECK ((dead_count >= 0))`; `CHECK ((live_count >= 0))`; `CHECK ((mean_height_m >= (0)::numeric))`; `CHECK (((size_class)::text = ANY ((ARRAY['seedling'::character varying, 'sapling'::character varying])::text[])))`; `CHECK (((source_attributes IS NULL) OR (jsonb_typeof(source_attributes) = 'object'::text)))`; `CHECK (((source_regeneration_id IS NULL) OR (campaign_id IS NOT NULL)))`; `CHECK ((survey_area_m2 > (0)::numeric))`; primary key (regeneration_id).
 
 ## biodiversity
 
@@ -1819,7 +1819,7 @@ Constraints: `CHECK (((first_year IS NULL) OR (last_year IS NULL) OR (first_year
 
 Planning areas, planning variants (plans), drawn features, tree marks, plan locks
 
-[`areas`](#managementareas) · [`feature_types`](#managementfeature_types) · [`features`](#managementfeatures) · [`plan_locks`](#managementplan_locks) · [`plans`](#managementplans) · [`thinning_parameters`](#managementthinning_parameters) · [`tree_marks`](#managementtree_marks)
+[`areas`](#managementareas) · [`feature_types`](#managementfeature_types) · [`features`](#managementfeatures) · [`plan_locks`](#managementplan_locks) · [`planning_locations`](#managementplanning_locations) · [`plans`](#managementplans) · [`thinning_parameters`](#managementthinning_parameters) · [`tree_marks`](#managementtree_marks)
 
 ### management.areas
 
@@ -1880,6 +1880,18 @@ Check-out lock per plan, held by the editing session. Taken, refreshed and relea
 | `heartbeat_at` | timestamp with time zone |  | `now()` |  |  |
 
 Constraints: primary key (plan_id).
+
+### management.planning_locations
+
+Stands offered in the planning app; the app shows only these. One row per stand, managed by curators.
+
+| Column | Type | Null | Default | References | Description |
+|---|---|---|---|---|---|
+| `location_id` | integer |  |  | `shared.locations.location_id` (cascade) | Stand offered in the planning app |
+| `created_at` | timestamp with time zone |  | `now()` |  | When the stand was added to the app |
+| `created_by` | text | yes | `(auth.uid())::text` |  | User who added the stand (auth.uid) |
+
+Constraints: primary key (location_id).
 
 ### management.plans
 
