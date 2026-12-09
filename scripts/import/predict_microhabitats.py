@@ -50,6 +50,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from utils.db import get_db_connection  # noqa: E402
+from utils.processes import upsert_process  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 S1_PATH = REPO_ROOT / "data" / "input" / "paillet2019" / "S1_Dataset.csv"
@@ -272,24 +273,6 @@ def cmd_validate(cur) -> None:
           {t: round(s, 2) for t, s in calibration_shifts(raw, measured).items()})
 
 
-def ensure_process(cur) -> int:
-    cur.execute("SELECT process_id FROM shared.processes WHERE process_name = %s AND version = %s",
-                (PROCESS["process_name"], VERSION))
-    row = cur.fetchone()
-    if row:
-        cur.execute("""UPDATE shared.processes SET algorithm_name = %s, description = %s, author = %s,
-                              citation = %s, category = %s, updated_at = now() WHERE process_id = %s""",
-                    (PROCESS["algorithm_name"], PROCESS["description"], PROCESS["author"],
-                     PROCESS["citation"], PROCESS["category"], row[0]))
-        return row[0]
-    cur.execute("""INSERT INTO shared.processes (process_name, algorithm_name, version, description, author,
-                                                 citation, category)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING process_id""",
-                (PROCESS["process_name"], PROCESS["algorithm_name"], VERSION, PROCESS["description"],
-                 PROCESS["author"], PROCESS["citation"], PROCESS["category"]))
-    return cur.fetchone()[0]
-
-
 def cmd_apply(conn, cur, locations: list[str], seed: int, dry_run: bool) -> None:
     levels, models = fit_all(load_training())
     all_trees = load_trees(cur, locations)
@@ -310,7 +293,7 @@ def cmd_apply(conn, cur, locations: list[str], seed: int, dry_run: bool) -> None
         print("[dry-run] nothing written")
         return
 
-    process_id = ensure_process(cur)
+    process_id = upsert_process(cur, PROCESS, VERSION)
     cur.execute("SELECT type_number, microhabitat_type_id FROM trees.microhabitat_types")
     type_id = dict(cur.fetchall())
     rows = []

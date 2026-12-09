@@ -57,6 +57,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from utils.db import get_db_connection
+from utils.processes import upsert_process
 
 try:
     import pylometree
@@ -106,40 +107,6 @@ PROCESS = {
     ),
     "category": "analysis",
 }
-
-
-def ensure_process(cur, version: str) -> int:
-    """Return the process id, creating or refreshing the row as needed.
-
-    shared.Processes is UNIQUE on (process_name, version) -- not on
-    algorithm_name -- so a changed algorithm at the same version has to update
-    the existing row rather than insert beside it.
-    """
-    cur.execute(
-        """SELECT process_id FROM shared.processes
-           WHERE process_name = %s AND version = %s""",
-        (PROCESS["process_name"], version),
-    )
-    row = cur.fetchone()
-    if row:
-        cur.execute(
-            """UPDATE shared.processes
-               SET algorithm_name = %s, description = %s, author = %s,
-                   citation = %s, category = %s, updated_at = now()
-               WHERE process_id = %s""",
-            (PROCESS["algorithm_name"], PROCESS["description"], PROCESS["author"],
-             PROCESS["citation"], PROCESS["category"], row[0]),
-        )
-        return row[0]
-    cur.execute(
-        """INSERT INTO shared.processes
-             (process_name, algorithm_name, version, description, author, citation, category)
-           VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING process_id""",
-        (PROCESS["process_name"], PROCESS["algorithm_name"], version,
-         PROCESS["description"], PROCESS["author"], PROCESS["citation"],
-         PROCESS["category"]),
-    )
-    return cur.fetchone()[0]
 
 
 def estimate(rows):
@@ -265,7 +232,7 @@ def main() -> None:
         return
 
     version = pylometree.__version__
-    process_id = ensure_process(cur, version)
+    process_id = upsert_process(cur, PROCESS, version)
     print(f"Provenance: shared.Processes id {process_id} (pylometree {version})")
 
     cur.execute(

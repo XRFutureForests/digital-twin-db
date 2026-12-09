@@ -43,6 +43,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from utils.db import get_db_connection
+from utils.processes import upsert_process
 
 try:
     from pylometree.models.volume import CR_SPECIES_PARAMS, age_from_height_cr
@@ -72,28 +73,6 @@ PROCESS = {
     ),
     "category": "analysis",
 }
-
-
-def ensure_process(cur, version: str) -> int:
-    cur.execute(
-        """SELECT process_id FROM shared.processes
-           WHERE process_name = %s AND version = %s""",
-        (PROCESS["process_name"], version),
-    )
-    row = cur.fetchone()
-    if row:
-        return row[0]
-    cur.execute(
-        """INSERT INTO shared.processes
-             (process_name, algorithm_name, version, description, author, citation, category)
-           VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING process_id""",
-        (
-            PROCESS["process_name"], PROCESS["algorithm_name"], version,
-            PROCESS["description"], PROCESS["author"], PROCESS["citation"],
-            PROCESS["category"],
-        ),
-    )
-    return cur.fetchone()[0]
 
 
 def main() -> None:
@@ -164,7 +143,7 @@ def main() -> None:
     # here left projected trees with age_years NULL permanently.
 
     version = pylometree.__version__
-    process_id = ensure_process(cur, version)
+    process_id = upsert_process(cur, PROCESS, version)
     print(f"Provenance: shared.Processes id {process_id} (pylometree {version})")
 
     # Read by shared.audit_update_trigger(), so every changed age records why.

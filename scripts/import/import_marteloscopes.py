@@ -50,6 +50,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).parent.parent))
+from utils.sqlgen import jlit, lit, num  # noqa: E402
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 INPUT_DIR = REPO_ROOT / "data" / "input" / "marteloscopes" / "gbif"
 DEFAULT_SQL = REPO_ROOT / "data" / "tmp" / "marteloscopes_import.sql"
@@ -126,13 +129,6 @@ def fetch(plots: list[str]) -> None:
 
 # ---------------------------------------------------------------------- parse
 
-def num(v) -> float | None:
-    try:
-        return float(str(v).strip())
-    except (TypeError, ValueError):
-        return None
-
-
 def parse_tree(t: dict) -> dict:
     """Measurements of one occurrence -> dbh, height, living, microhabitat codes."""
     out = dict(dbh=None, height=None, living=None, codes={})
@@ -157,21 +153,6 @@ def parse_tree(t: dict) -> dict:
 
 
 # ---------------------------------------------------------------------- SQL
-
-def lit(v) -> str:
-    if v is None:
-        return "NULL"
-    if isinstance(v, bool):
-        return "true" if v else "false"
-    if isinstance(v, (int, float)):
-        return repr(v)
-    return "'" + str(v).replace("'", "''") + "'"
-
-
-def jlit(d: dict) -> str:
-    d = {k: v for k, v in d.items() if v is not None}
-    return "NULL" if not d else lit(json.dumps(d, ensure_ascii=False)) + "::jsonb"
-
 
 def build_sql(plots: list[str]) -> tuple[str, list[str]]:
     out: list[str] = []
