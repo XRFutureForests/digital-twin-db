@@ -53,6 +53,9 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).parent.parent))
+from utils.sqlgen import jlit, lit, num  # noqa: E402
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 INPUT_DIR = REPO_ROOT / "data" / "input" / "pathfinder"
 DEFAULT_SQL = REPO_ROOT / "data" / "tmp" / "pathfinder_import.sql"
@@ -201,16 +204,6 @@ def norm_species(raw) -> str | None:
     return parts[0].capitalize() + " " + " ".join(p.lower() for p in parts[1:])
 
 
-def num(v) -> float | None:
-    if v is None:
-        return None
-    try:
-        f = float(str(v).strip())
-    except ValueError:
-        return None
-    return f
-
-
 def code(v) -> str | None:
     """Protocol codes as delivered, '1.0' -> '1'; '<NA>' -> None."""
     if v is None:
@@ -224,21 +217,6 @@ def code(v) -> str | None:
 
 
 # ---------------------------------------------------------------------- SQL
-
-def lit(v) -> str:
-    if v is None:
-        return "NULL"
-    if isinstance(v, bool):
-        return "true" if v else "false"
-    if isinstance(v, (int, float)):
-        return repr(v)
-    return "'" + str(v).replace("'", "''") + "'"
-
-
-def jlit(d: dict) -> str:
-    d = {k: v for k, v in d.items() if v is not None}
-    return "NULL" if not d else lit(json.dumps(d, ensure_ascii=False)) + "::jsonb"
-
 
 def geom_sql(srs: int | None, wkb: bytes | None, to_4326: bool = True) -> str:
     if wkb is None or srs is None:

@@ -40,6 +40,7 @@ import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from typing import NamedTuple
 
 import pandas as pd
 import psycopg2
@@ -262,6 +263,188 @@ def clean(val):
     return val
 
 
+class TreeRow(NamedTuple):
+    """One CSV row ready for insert.
+
+    The first ``N_TREE_COLUMNS`` fields are the ``trees.Trees`` columns in the order of
+    ``INSERT_TREES``; the last three feed ``trees.Stems`` after the tree row exists.
+    """
+
+    location_id: int
+    plot_id: int | None
+    tree_number: int | None
+    campaign_id: int | None
+    variant_id: int
+    variant_type_id: int | None
+    taxon_id: int | None
+    tree_status_id: int | None
+    branching_pattern_id: int | None
+    bark_characteristic_id: int | None
+    measurement_date: str | None
+    data_source_type_id: int | str | None
+    height_m: float | None
+    height_source: str | None
+    crown_width_m: float | None
+    crown_base_height_m: float | None
+    position_wkt: str
+    position_original: str | None
+    source_crs: int | None
+    age_years: int | None
+    health_score: float | None
+    field_notes: str | None
+    created_by: str
+    dbh_cm: float | None
+    taper_type_id: int | None
+    straightness_type_id: int | None
+
+    def tree_values(self) -> tuple:
+        return tuple(self[:N_TREE_COLUMNS])
+
+
+N_TREE_COLUMNS = len(TreeRow._fields) - 3
+
+INSERT_TREES = """
+    INSERT INTO trees.Trees (
+        location_id, plot_id, tree_number, campaign_id, variant_id, variant_type_id, taxon_id,
+        tree_status_id, branching_pattern_id, bark_characteristic_id,
+        measurement_date, data_source_type_id,
+        height_m, height_source, crown_width_m, crown_base_height_m,
+        position, position_original, source_crs,
+        age_years, health_score, field_notes, created_by, tree_entity_id
+    )
+    VALUES %s
+    RETURNING tree_id
+"""
+
+
+def build_tree_rows(df, variant_map, datasource_type_id_map, has_position_original):
+    """One TreeRow per CSV row; ``datasource_type_id_map`` None means the legacy string column."""
+    tree_values = []
+    for _, row in df.iterrows():
+        lat = row.get("Latitude")
+        lon = row.get("Longitude")
+        position_wkt = f"POINT({lon} {lat})"
+        position_original = (
+            build_position_original(row) if has_position_original else None
+        )
+        source_crs = clean(row.get("SourceCRS"))
+        if source_crs is not None:
+            source_crs = int(source_crs)
+
+        # Resolve DataSourceTypeID from string name
+        ds_name = row.get("DataSourceType")
+        if datasource_type_id_map is not None:
+            datasource_type_id = None
+            if pd.notna(ds_name) and ds_name:
+                datasource_type_id = datasource_type_id_map.get(str(ds_name).lower())
+        else:
+            # Legacy fallback: pass the string directly
+            datasource_type_id = str(ds_name).lower() if pd.notna(ds_name) and ds_name else None
+
+        # HeightSource states how Height_m was arrived at. It has no default any
+        # more (XRFF-400): a row that does not say is NULL, not 'measured'. An
+        # explicit CSV column wins; otherwise the only claim this importer is
+        # entitled to make is that a height collected in the field was measured.
+        height_m = float(row["Height_m"]) if pd.notna(row.get("Height_m")) else None
+        height_source = clean(row.get("HeightSource"))
+        if height_source is None and height_m is not None:
+            if pd.notna(ds_name) and str(ds_name).lower() == "field":
+                height_source = "measured"
+
+        tree_values.append(
+            TreeRow(
+                int(row["_LocationID"]),
+                int(row["_PlotID"]) if pd.notna(row.get("_PlotID")) else None,
+                int(row["TreeNumber"]) if pd.notna(row.get("TreeNumber")) else None,
+                int(row["CampaignID"]) if pd.notna(row.get("CampaignID")) else None,
+                variant_map[int(row["_LocationID"])],
+                # Left out, the type is filled from the variant; given, it must match it.
+                int(row["VariantTypeID"]) if pd.notna(row.get("VariantTypeID")) else None,
+                int(row["SpeciesID"]) if pd.notna(row.get("SpeciesID")) else None,
+                int(row["TreeStatusID"]) if pd.notna(row.get("TreeStatusID")) else None,
+                (
+                    int(row["BranchingPatternID"])
+                    if pd.notna(row.get("BranchingPatternID"))
+                    else None
+                ),
+                (
+                    int(row["BarkCharacteristicID"])
+                    if pd.notna(row.get("BarkCharacteristicID"))
+                    else None
+                ),
+                (
+                    str(row["MeasurementDate"])
+                    if pd.notna(row.get("MeasurementDate"))
+                    else None
+                ),
+                datasource_type_id,
+                height_m,
+                height_source,
+                (
+                    float(row["CrownWidth_m"])
+                    if pd.notna(row.get("CrownWidth_m"))
+                    else None
+                ),
+                (
+                    float(row["CrownBaseHeight_m"])
+                    if pd.notna(row.get("CrownBaseHeight_m"))
+                    else None
+                ),
+                position_wkt,
+                position_original,
+                source_crs,
+                int(row["Age_years"]) if pd.notna(row.get("Age_years")) else None,
+                float(row["HealthScore"]) if pd.notna(row.get("HealthScore")) else None,
+                str(row["FieldNotes"]) if pd.notna(row.get("FieldNotes")) else None,
+                CREATED_BY,
+                # Stem data (not inserted into Trees, used after)
+                (
+                    float(row["DBH_cm"])
+                    if pd.notna(row.get("DBH_cm")) and float(row.get("DBH_cm", 0)) > 0
+                    else None
+                ),
+                int(row["TaperTypeID"]) if pd.notna(row.get("TaperTypeID")) else None,
+                (
+                    int(row["StraightnessTypeID"])
+                    if pd.notna(row.get("StraightnessTypeID"))
+                    else None
+                ),
+            )
+        )
+    return tree_values
+
+
+def insert_trees(cur, tree_rows, entities, has_position_original):
+    """Insert trees.Trees rows (``entities[i]`` None = fresh entity); returns [(tree_id,), ...]."""
+    entity_sql = "COALESCE(%s::uuid, gen_random_uuid())"
+    position_original_sql = "ST_GeomFromText(%s, 32632)" if has_position_original else "%s"
+    placeholders = ["%s"] * (N_TREE_COLUMNS + 1)
+    placeholders[TreeRow._fields.index("position_wkt")] = "ST_GeomFromText(%s, 4326)"
+    placeholders[TreeRow._fields.index("position_original")] = position_original_sql
+    placeholders[-1] = entity_sql
+    values = [r.tree_values() + (e,) for r, e in zip(tree_rows, entities)]
+    return execute_values(
+        cur, INSERT_TREES, values, template="(" + ", ".join(placeholders) + ")", fetch=True
+    )
+
+
+def insert_stems(cur, tree_ids, tree_rows):
+    """One stem (number 1) per tree that has a DBH; returns the number inserted."""
+    stems = [
+        (tree_id, 1, r.dbh_cm, r.taper_type_id, r.straightness_type_id)
+        for (tree_id,), r in zip(tree_ids, tree_rows)
+        if r.dbh_cm is not None
+    ]
+    if stems:
+        execute_values(
+            cur,
+            "INSERT INTO trees.Stems (tree_id, stem_number, dbh_cm, taper_type_id, straightness_type_id) "
+            "VALUES %s",
+            stems,
+        )
+    return len(stems)
+
+
 def import_trees(df, variant_name, dry_run=False, append=False, campaign=None, ambiguous_as_new=False):
     """Import tree data from a validated DataFrame."""
     conn = get_db_connection()
@@ -352,103 +535,11 @@ def import_trees(df, variant_name, dry_run=False, append=False, campaign=None, a
         conn.rollback()
         print("  Warning: trees.data_source_types not found — using legacy DataSourceType string column")
 
-    # Build insert values
     has_position_original = (
         "Easting_32632" in df.columns and "Northing_32632" in df.columns
     )
 
-    tree_values = []
-    for _, row in df.iterrows():
-        lat = row.get("Latitude")
-        lon = row.get("Longitude")
-        position_wkt = f"POINT({lon} {lat})"
-        position_original = (
-            build_position_original(row) if has_position_original else None
-        )
-        source_crs = clean(row.get("SourceCRS"))
-        if source_crs is not None:
-            source_crs = int(source_crs)
-
-        # Resolve DataSourceTypeID from string name
-        ds_name = row.get("DataSourceType")
-        if datasource_type_id_map is not None:
-            datasource_type_id = None
-            if pd.notna(ds_name) and ds_name:
-                datasource_type_id = datasource_type_id_map.get(str(ds_name).lower())
-        else:
-            # Legacy fallback: pass the string directly
-            datasource_type_id = str(ds_name).lower() if pd.notna(ds_name) and ds_name else None
-
-        # HeightSource states how Height_m was arrived at. It has no default any
-        # more (XRFF-400): a row that does not say is NULL, not 'measured'. An
-        # explicit CSV column wins; otherwise the only claim this importer is
-        # entitled to make is that a height collected in the field was measured.
-        height_m = float(row["Height_m"]) if pd.notna(row.get("Height_m")) else None
-        height_source = clean(row.get("HeightSource"))
-        if height_source is None and height_m is not None:
-            if pd.notna(ds_name) and str(ds_name).lower() == "field":
-                height_source = "measured"
-
-        tree_values.append(
-            (
-                int(row["_LocationID"]),
-                int(row["_PlotID"]) if pd.notna(row.get("_PlotID")) else None,
-                int(row["TreeNumber"]) if pd.notna(row.get("TreeNumber")) else None,
-                int(row["CampaignID"]) if pd.notna(row.get("CampaignID")) else None,
-                variant_map[int(row["_LocationID"])],
-                # Left out, the type is filled from the variant; given, it must match it.
-                int(row["VariantTypeID"]) if pd.notna(row.get("VariantTypeID")) else None,
-                int(row["SpeciesID"]) if pd.notna(row.get("SpeciesID")) else None,
-                int(row["TreeStatusID"]) if pd.notna(row.get("TreeStatusID")) else None,
-                (
-                    int(row["BranchingPatternID"])
-                    if pd.notna(row.get("BranchingPatternID"))
-                    else None
-                ),
-                (
-                    int(row["BarkCharacteristicID"])
-                    if pd.notna(row.get("BarkCharacteristicID"))
-                    else None
-                ),
-                (
-                    str(row["MeasurementDate"])
-                    if pd.notna(row.get("MeasurementDate"))
-                    else None
-                ),
-                datasource_type_id,
-                height_m,
-                height_source,
-                (
-                    float(row["CrownWidth_m"])
-                    if pd.notna(row.get("CrownWidth_m"))
-                    else None
-                ),
-                (
-                    float(row["CrownBaseHeight_m"])
-                    if pd.notna(row.get("CrownBaseHeight_m"))
-                    else None
-                ),
-                position_wkt,
-                position_original,
-                source_crs,
-                int(row["Age_years"]) if pd.notna(row.get("Age_years")) else None,
-                float(row["HealthScore"]) if pd.notna(row.get("HealthScore")) else None,
-                str(row["FieldNotes"]) if pd.notna(row.get("FieldNotes")) else None,
-                CREATED_BY,
-                # Stem data (not inserted into Trees, used after)
-                (
-                    float(row["DBH_cm"])
-                    if pd.notna(row.get("DBH_cm")) and float(row.get("DBH_cm", 0)) > 0
-                    else None
-                ),
-                int(row["TaperTypeID"]) if pd.notna(row.get("TaperTypeID")) else None,
-                (
-                    int(row["StraightnessTypeID"])
-                    if pd.notna(row.get("StraightnessTypeID"))
-                    else None
-                ),
-            )
-        )
+    tree_values = build_tree_rows(df, variant_map, datasource_type_id_map, has_position_original)
 
     print(f"  Prepared {len(tree_values)} trees for import")
 
@@ -461,8 +552,8 @@ def import_trees(df, variant_name, dry_run=False, append=False, campaign=None, a
             conn.close()
             raise SystemExit(f"Campaign '{campaign}' not found in shared.campaigns")
         campaign_id = found[0]
-    row_campaign = [v[3] if v[3] is not None else campaign_id for v in tree_values]
-    row_location = [v[0] for v in tree_values]
+    row_campaign = [v.campaign_id if v.campaign_id is not None else campaign_id for v in tree_values]
+    row_location = [v.location_id for v in tree_values]
 
     match_locations = []
     for loc_id in sorted(set(row_location)):
@@ -487,9 +578,10 @@ def import_trees(df, variant_name, dry_run=False, append=False, campaign=None, a
                "held back (ambiguous)": 0, "ambiguous imported as new": 0}
     if match_locations:
         obs_rows = [
-            (v[0], row_campaign[i], v[10], v[16], v[23], v[12] if v[12] and 0 < v[12] <= 200 else None, v[6],
-             json.dumps({"source": "import_trees.py", "row": i, "tree_number": v[2]}))  # breaks same-spot ties
-            for i, v in enumerate(tree_values) if v[0] in match_locations
+            (v.location_id, row_campaign[i], v.measurement_date, v.position_wkt, v.dbh_cm,
+             v.height_m if v.height_m and 0 < v.height_m <= 200 else None, v.taxon_id,
+             json.dumps({"source": "import_trees.py", "row": i, "tree_number": v.tree_number}))  # breaks same-spot ties
+            for i, v in enumerate(tree_values) if v.location_id in match_locations
         ]
         returned = execute_values(
             cur,
@@ -542,7 +634,7 @@ def import_trees(df, variant_name, dry_run=False, append=False, campaign=None, a
                 print(f"    {label:<34} {n:>6}")
 
     rows = [i for i in range(len(tree_values)) if keep[i]]
-    with_dbh = sum(1 for i in rows if tree_values[i][23] is not None)
+    with_dbh = sum(1 for i in rows if tree_values[i].dbh_cm is not None)
     print(f"  {'Would insert' if dry_run else 'Inserting'} {len(rows)} trees and {with_dbh} stem measurements")
     if not rows:
         if dry_run:
@@ -552,44 +644,7 @@ def import_trees(df, variant_name, dry_run=False, append=False, campaign=None, a
         conn.close()
         return
 
-    # Insert trees
-    insert_query = """
-        INSERT INTO trees.Trees (
-            location_id, plot_id, tree_number, campaign_id, variant_id, variant_type_id, taxon_id,
-            tree_status_id, branching_pattern_id, bark_characteristic_id,
-            measurement_date, data_source_type_id,
-            height_m, height_source, crown_width_m, crown_base_height_m,
-            position, position_original, source_crs,
-            age_years, health_score, field_notes, created_by, tree_entity_id
-        )
-        VALUES %s
-        RETURNING tree_id
-    """
-
-    # Template: 23 tree columns plus the entity (the 3 stem columns are used after)
-    entity_sql = "COALESCE(%s::uuid, gen_random_uuid())"
-    if has_position_original:
-        template = (
-            "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
-            "ST_GeomFromText(%s, 4326), ST_GeomFromText(%s, 32632), "
-            f"%s, %s, %s, %s, %s, {entity_sql})"
-        )
-    else:
-        template = (
-            "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
-            "ST_GeomFromText(%s, 4326), %s, "
-            f"%s, %s, %s, %s, %s, {entity_sql})"
-        )
-
-    tree_only = [tree_values[i][:23] + (entities[i],) for i in rows]
-
-    tree_ids = execute_values(
-        cur,
-        insert_query,
-        tree_only,
-        template=template,
-        fetch=True,
-    )
+    tree_ids = insert_trees(cur, [tree_values[i] for i in rows], [entities[i] for i in rows], has_position_original)
     print(f"  Inserted {len(tree_ids)} trees")
 
     # Field observations point at the tree row they produced
@@ -602,24 +657,8 @@ def import_trees(df, variant_name, dry_run=False, append=False, campaign=None, a
             links,
         )
 
-    # Insert stems for trees with DBH
-    stems = []
-    for (tree_id,), i in zip(tree_ids, rows):
-        dbh_cm = tree_values[i][23]
-        taper_type_id = tree_values[i][24]
-        straightness_type_id = tree_values[i][25]
-        if dbh_cm is not None:
-            stems.append((tree_id, 1, dbh_cm, taper_type_id, straightness_type_id))
-
-    if stems:
-        stem_query = """
-            INSERT INTO trees.Stems (tree_id, stem_number, dbh_cm, taper_type_id, straightness_type_id)
-            VALUES %s
-        """
-        execute_values(cur, stem_query, stems)
-        print(f"  Inserted {len(stems)} stem measurements")
-    else:
-        print("  No DBH measurements to insert")
+    n_stems = insert_stems(cur, tree_ids, [tree_values[i] for i in rows])
+    print(f"  Inserted {n_stems} stem measurements" if n_stems else "  No DBH measurements to insert")
 
     if dry_run:
         conn.rollback()
