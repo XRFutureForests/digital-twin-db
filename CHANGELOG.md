@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**SILVA mortality on by default** (XRFF-800)
+
+Changed:
+- The `silva` workflow's `mortality` parameter defaults to true, so the job page pre-checks it.
+  silva-connector refuses a run without `--mortality` or `--allow-no-mortality` since 2026-12-15,
+  after crowding mortality was found silently off for the 2020 growth-region codes.
+
 **Planning app stands**
 
 Added:
