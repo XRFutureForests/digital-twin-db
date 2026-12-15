@@ -57,6 +57,15 @@ def test_owner_stand_ins():
     assert d["Northern Red Oak"].library_species == "European Oak"
 
 
+def test_dead_stand_ins_borrow_a_library_twin():
+    # a dead tree is drawn as its mesh's leafless static twin; MegaPlants meshes have none
+    assert ml.drawn_species_name("European Hornbeam", living=False) == "European Hornbeam (dead)"
+    assert ml.drawn_species_name("European Hornbeam", living=True) == "European Hornbeam"
+    assert ml.drawn_species_name("Black Cherry", living=False) == "Black Cherry"
+    with pytest.raises(ValueError):
+        ml.DrawnAs(None, "Tree_Hornbeam/Tree_Hornbeam_01", "no dead_as")
+
+
 def test_surround_keeps_the_band_and_clears_the_sign():
     trees = [dict(tree_id=i, x=x, y=y, dbh_cm=20.0) for i, (x, y) in enumerate([(1, 50), (99, 50), (50, 1), (50, 60)])]
     border = (0.0, 0.0, 100.0, 100.0)

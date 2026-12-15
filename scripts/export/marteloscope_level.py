@@ -5,8 +5,8 @@ Export a marteloscope as a static tree table for an Unreal teaching level (XRFF-
 Reads one marteloscope location from the database (read-only), adds the stem volume per tree from
 pylometree, checks the stand totals against the producer's published plot sheet and writes
 
-    <out>/rows_plot.json       ST_Tree rows of the plot, engine cm relative to the plot centre
-    <out>/rows_surround.json   ST_Tree rows of the surround: the plot's own trees, tiled once around it
+    <out>/rows_level.json      ST_Tree rows of the plot, then of the surround (the plot's own trees tiled once
+                               around it, location_name '<plot>_surround'); engine cm relative to the plot centre
     <out>/level.json           origin, border, sign, species registry, stand totals, per-tree facts
                                (number, volume, microhabitats) for the editor build and the checks
 
@@ -52,17 +52,28 @@ SURROUND_ID_OFFSET = 10_000_000  # surround tree_id = offset * tile + plot tree_
 
 @dataclass(frozen=True)
 class DrawnAs:
-    """How a species is drawn: by the rows of a tree-library species or by a MegaPlants stand-in."""
+    """How a species is drawn: by the rows of a tree-library species or by a MegaPlants stand-in.
+
+    Dead trees are drawn as the leafless static twin of their library mesh; a MegaPlants stand-in has no static
+    twin, so its dead trees borrow dead_as (a library species) under the name '<species> (dead)'."""
 
     library_species: str | None
     megaplants: str | None  # /Game/Megaplant_Library/<folder>, meshes <name>_A.._D
     reason: str
+    dead_as: str | None = None
 
     def __post_init__(self):
         if (self.library_species is None) == (self.megaplants is None):
             raise ValueError("DrawnAs needs exactly one of library_species and megaplants")
+        if (self.megaplants is None) != (self.dead_as is None):
+            raise ValueError("a MegaPlants stand-in needs dead_as, a library species needs none")
         if not self.reason:
             raise ValueError("DrawnAs needs a reason")
+
+
+def drawn_species_name(species: str, living: bool) -> str:
+    """species_name the level's catalog joins on (the dead stand-in alias, else the species itself)."""
+    return species if living or SPECIES_DRAWN_AS[species].dead_as is None else species + " (dead)"
 
 
 _OWNER = "owner decision 2026-12-15 (hub decisions.md, XRFF-794)"
@@ -74,10 +85,15 @@ SPECIES_DRAWN_AS: dict[str, DrawnAs] = {
     "Small-leaved Linden": DrawnAs("Small-leaved Linden", None, "library species"),
     "Black Cherry": DrawnAs("Wild Cherry", None, "not in the library; wild cherry, same genus, " + _OWNER),
     "Northern Red Oak": DrawnAs("European Oak", None, "not in the library; European oak, same genus, " + _OWNER),
-    "European Hornbeam": DrawnAs(None, "Tree_Hornbeam/Tree_Hornbeam_01", "MegaPlants stand-in, " + _OWNER),
-    "Black Alder": DrawnAs(None, "Tree_Black_Alder/Tree_Black_Alder_01", "MegaPlants stand-in, " + _OWNER),
-    "Common Hazel": DrawnAs(None, "Tree_Common_Hazel/Tree_Common_Hazel_01", "MegaPlants stand-in, " + _OWNER),
-    "European White Elm": DrawnAs(None, "Tree_Hornbeam/Tree_Hornbeam_01", "elm takes the hornbeam stand-in, " + _OWNER),
+    # dead_as European Beech: smooth grey bark like hornbeam, alder and hazel; only the leafless stem shows
+    "European Hornbeam": DrawnAs(None, "Tree_Hornbeam/Tree_Hornbeam_01", "MegaPlants stand-in, " + _OWNER,
+                                 "European Beech"),
+    "Black Alder": DrawnAs(None, "Tree_Black_Alder/Tree_Black_Alder_01", "MegaPlants stand-in, " + _OWNER,
+                           "European Beech"),
+    "Common Hazel": DrawnAs(None, "Tree_Common_Hazel/Tree_Common_Hazel_01", "MegaPlants stand-in, " + _OWNER,
+                            "European Beech"),
+    "European White Elm": DrawnAs(None, "Tree_Hornbeam/Tree_Hornbeam_01", "elm takes the hornbeam stand-in, " + _OWNER,
+                                  "European Beech"),
 }
 
 
@@ -207,7 +223,8 @@ def st_tree_row(i: int, t: dict) -> dict:
         "Name": str(i), "tree_id": t["tree_id"], "tree_entity_id": str(t["tree_entity_id"]),
         "location_id": t["location_id"], "scenario_id": t["scenario_id"], "variant_id": t["variant_id"],
         "location_name": t["location_name"], "scenario_name": t["scenario_name"], "variant_name": t["variant_name"],
-        "species_name": t["species_name"], "height_m": t["height_m"], "dbh_cm": t["dbh_cm"],
+        "species_name": drawn_species_name(t["species_name"], t["living"]),
+        "height_m": t["height_m"], "dbh_cm": t["dbh_cm"],
         "crown_width_m": 0, "crown_base_height_m": 0, "age_years": t["age_years"] or 0,
         "has_competition": t["has_competition"], "has_sensors": t["has_sensors"],
         "latitude": t["latitude"], "longitude": t["longitude"],
@@ -262,10 +279,11 @@ def main() -> int:
     h = PLOT_SIDE_M / 2
     cm = lambda x, y: (round((x - h) * 100, 1), round(-(y - h) * 100, 1))  # noqa: E731
     a.out.mkdir(parents=True, exist_ok=True)
-    (a.out / "rows_plot.json").write_text(json.dumps([st_tree_row(i, t) for i, t in enumerate(trees)]),
-                                          encoding="utf-8")
-    (a.out / "rows_surround.json").write_text(json.dumps([st_tree_row(i, t) for i, t in enumerate(ring)]),
-                                              encoding="utf-8")
+    # one table, one plot actor: the surround rows share location and variant (the plot's filters) and are told
+    # apart by location_name "<plot>_surround" and tree_id >= SURROUND_ID_OFFSET
+    rows = [st_tree_row(i, t) for i, t in enumerate(trees)]
+    rows += [dict(st_tree_row(len(trees) + i, t), location_name=a.location_name + "_surround") for i, t in enumerate(ring)]
+    (a.out / "rows_level.json").write_text(json.dumps(rows), encoding="utf-8")
     level = dict(
         location_name=a.location_name, source="Integrate+ marteloscope data via GBIF, doi 10.15468/ocof3v, CC BY 4.0",
         origin=origin(trees), plot_side_m=PLOT_SIDE_M,
@@ -277,7 +295,10 @@ def main() -> int:
         trees=[dict(tree_id=t["tree_id"], number=t["tree_number"], species=t["species_name"], dbh_cm=t["dbh_cm"],
                     height_m=t["height_m"], living=t["living"], volume_m3=round(float(stem_volume_m3(
                         t["dbh_cm"], t["height_m"])), 3), x_cm=cm(t["x"], t["y"])[0], y_cm=cm(t["x"], t["y"])[1],
-                    microhabitats=t["microhabitats"]) for t in trees],
+                    microhabitats=t["microhabitats"], drawn_species=drawn_species_name(t["species_name"], t["living"]))
+               for t in trees],
+        surround_trees=[dict(tree_id=t["tree_id"], species=t["species_name"], dbh_cm=t["dbh_cm"], height_m=t["height_m"],
+                             x_cm=cm(t["x"], t["y"])[0], y_cm=cm(t["x"], t["y"])[1]) for t in ring],
     )
     (a.out / "level.json").write_text(json.dumps(level, indent=1, default=str), encoding="utf-8")
     print(f"{len(trees)} plot trees, {len(ring)} surround trees, border {border[2] - border[0]:.2f} x "
