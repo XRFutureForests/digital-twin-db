@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**PathFinder sites removed**
+
+Removed:
+- The five PathFinder superplots (`tratice`, `krucmanove`, `goettingen2`, `valsain`,
+  `vallombrosa_douglas`; added 2026-11-03, XRFF-641) were test sites. Migration
+  `20261216100000_remove_pathfinder_sites` deletes their locations with everything that hangs
+  off them, their campaigns, the `pathfinder_superplot` sampling design and the Lawson cypress
+  taxon no other site uses. `scripts/import/import_pathfinder.py` and its lookup rows are gone.
+
 **SILVA mortality on by default** (XRFF-800)
 
 Changed:

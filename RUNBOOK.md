@@ -290,11 +290,6 @@ docker exec -i dftdb-db psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -1
 python scripts/import/import_tls_observations.py --apply
 # optional: species-default roots and crown foliage profiles
 docker exec -i dftdb-db psql -U supabase_admin -d postgres < scripts/seed/root_and_foliage_defaults.sql
-# Pathfinder superplots (5 sites, field inventory only): fetch once, then load the generated SQL;
-# it carries its own design, plots, scenario and baseline variant, so no other seed is needed
-python scripts/import/import_pathfinder.py fetch
-python scripts/import/import_pathfinder.py sql
-docker exec -i dftdb-db psql -U supabase_admin -d postgres < data/tmp/pathfinder_import.sql
 # Integrate+ marteloscopes from GBIF (Klosterwald, Rosskopf, Mooswald): trees with their
 # tree-related microhabitats (XRFF-692); same shape, needs the microhabitat lookups loaded
 python scripts/import/import_marteloscopes.py fetch

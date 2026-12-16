@@ -9,7 +9,7 @@ measurements: DBH, height, living/dead and the microhabitats it carries, as
 Integrate+ 2016 codes (Kraus et al. 2016) with a count. Selection and mapping:
 knowledge hub 03-DATA-TIER/open-data-microhabitats-soil-biodiversity.
 
-Two steps, like import_pathfinder.py:
+Two steps:
 
     python import_marteloscopes.py fetch     # GBIF API -> data/input/marteloscopes/gbif/<plot>.json
     python import_marteloscopes.py sql       # -> data/tmp/marteloscopes_import.sql
