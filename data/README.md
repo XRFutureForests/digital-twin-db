@@ -8,7 +8,7 @@ This directory contains CSV data files for the Forest Digital Twin Database.
 data/
 ├── lookups/                    # Lookup table CSVs (source of truth)
 │   ├── taxa.csv                # Taxa: tree species and other organisms (GBIF taxonomy)
-│   ├── locations.csv           # Research site locations (5 locations)
+│   ├── locations.csv           # Research site locations (2 locations)
 │   ├── sensor_types.csv        # Sensor type definitions (14 types)
 │   ├── soil_types.csv          # USDA soil classification
 │   ├── climate_zones.csv       # Köppen climate zones

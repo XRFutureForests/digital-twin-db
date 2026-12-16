@@ -1,7 +1,6 @@
 -- XR Future Forests Lab — the lab team and its datasets
 --
--- OPTIONAL — applied manually, after the campaigns exist (ecosense_mathisle_campaigns.sql,
--- import_pathfinder.py):
+-- OPTIONAL — applied manually, after the campaigns exist (ecosense_mathisle_campaigns.sql):
 --
 --   docker exec -i dftdb-db psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -1 < scripts/seed/xrfflab_team.sql
 --

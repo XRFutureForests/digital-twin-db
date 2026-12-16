@@ -25,8 +25,7 @@
 --
 -- Plots without baseline trees (sensor monitoring areas) are left alone.
 -- Locations that already carry their own sampling design (a plot in a design
--- other than full_census, e.g. the Pathfinder superplots of
--- import_pathfinder.py) are left alone too: their measured plot is the census
+-- other than full_census) are left alone too: their measured plot is the census
 -- unit, and a convex hull of its stems would understate its area.
 -- Trees with no plot_id get no expansion factor; the script reports them.
 --

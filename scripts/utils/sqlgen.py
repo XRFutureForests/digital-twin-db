@@ -1,7 +1,6 @@
 """SQL literal helpers for the importers that emit a .sql file.
 
-`num`, `lit` and `jlit` were copied word for word into import_pathfinder and
-import_marteloscopes.
+`num`, `lit` and `jlit` were copied word for word into import_marteloscopes.
 """
 
 import json
