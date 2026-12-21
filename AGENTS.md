@@ -40,6 +40,7 @@ Workspace rules (decision rights, commits, Linear, tool preferences) are in the 
 | `scripts/seed/` | Baseline-variant SQL (before the tree import, which names the variant) and default-row SQL (after it) |
 | `scripts/provenance/` | Process Run Crate emitter (XRFF-407) |
 | `scripts/utils/` | `db.py` connection helper, `processes.py` (`upsert_process`) and `sqlgen.py` (SQL literals) shared by the importers, schema inspection, JWT generation, import-file tests |
+| `contracts/` | Message contracts shared with other repos, one folder each (JSON Schema, examples, README): `growth_session` between a growth model's service and Unreal |
 | `docs/` | Reference: schema dictionary, API spec, deployment, troubleshooting (index in `docs/README.md`) |
 | `CHANGELOG.md`, `CONTRIBUTING.md` | Kept because this repo releases to Zenodo (workspace decision 2026-09-15: only growpy, pylometree, digital-twin-db and dtm-to-unreal carry them) |
 | `web/jobs/` | The job trigger page — one static file, served by the dashboard's nginx at `/jobs/` (`config.js` managed locally) |

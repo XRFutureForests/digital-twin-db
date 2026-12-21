@@ -1,0 +1,12 @@
+{
+  "session": "i7",
+  "period": 1,
+  "year": 2026,
+  "last": false,
+  "regeneration": {},
+  "trees": [
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000001", "tree_status_name": "healthy", "dbh_cm": 31.8, "height_m": 24.3, "crown_width_m": 6.3, "crown_base_height_m": 9.8, "volume_m3": 0.95, "leaf_area_m2": 212.5},
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000002", "tree_status_name": "removed", "dbh_cm": 28.0, "height_m": 23.0, "crown_width_m": 5.6, "crown_base_height_m": 9.5, "volume_m3": 0.7, "leaf_area_m2": null},
+    {"tree_entity_id": "i7-1", "tree_status_name": "ingrowth", "scientific_name": "Acer pseudoplatanus", "x_m": 7.5, "y_m": 2.5, "dbh_cm": 3.1, "height_m": 4.0, "crown_width_m": 1.2, "crown_base_height_m": 0.9, "volume_m3": null, "leaf_area_m2": 4.1}
+  ]
+}
