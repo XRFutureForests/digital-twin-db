@@ -61,7 +61,7 @@ def test_status_and_role_names_are_the_databases():
         db = [r["TreeStatusName"] for r in csv.DictReader(f)]
     d = SCHEMA["definitions"]
     assert d["tree_status_db"]["enum"] == db
-    assert d["tree_status_reply"]["enum"] == db + ["removed", "ingrowth"]
+    assert d["tree_status_reply"]["enum"] == db + ["ingrowth"]
     sql = (SNAPSHOT.parent / "20261217100000_habitat_tree_mark_role.sql").read_text(encoding="utf-8")
     roles = re.findall(r"'(\w+)'", re.search(r"CHECK \(role IN \((.*?)\)\)", sql).group(1))
     assert d["mark"]["properties"]["role"]["enum"] == roles
@@ -93,6 +93,7 @@ def broken(name, change):
         ("start_request", lambda d: d["interventions"][0].pop("tree_entity_ids")),
         ("period_reply", lambda d: d["trees"][0].update(crown_radius_m=3.3)),
         ("period_reply", lambda d: d["trees"][0].update(tree_status_name="living")),
+        ("period_reply", lambda d: d["trees"][0].update(tree_status_name="removed")),  # a cut tree is harvested
         ("period_reply", lambda d: d.pop("year")),
         ("period_reply_ingrowth", lambda d: d["trees"][2].pop("x_m")),  # a new tree without a place
         ("suggest_request", lambda d: d.pop("management_regime_name")),

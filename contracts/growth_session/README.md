@@ -19,7 +19,7 @@ sends, step by step; nothing is written to the database. `silva-connector` is th
 
 - Column and status names are the ones of `public.ue_trees` and `trees.tree_status`. `crown_width_m` is a diameter.
 - The client reads `year` from every reply. `step_years` differs by model (SILVA 5, iLand 1).
-- A period reply lists every growing tree, plus the trees that died or were removed in that step, once.
+- A period reply lists every growing tree, plus the trees that died (`dead`) or were cut (`harvested`) in that step, once.
   Carried and dropped trees are named in the start reply only.
 - To change the marking after some steps, start a new session from the last state: the living trees as `trees`,
   the last `year` as `base_year`, the first session's stand edge as `boundary`.

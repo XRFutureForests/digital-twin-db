@@ -14,8 +14,8 @@
       "enum": ["healthy", "stressed", "declining", "dead", "harvested", "missing", "downed", "broken"]
     },
     "tree_status_reply": {
-      "description": "The database names, plus two a session needs. ingrowth: a tree the caller has not seen, once, in the step it appears. removed: taken out by an intervention.",
-      "enum": ["healthy", "stressed", "declining", "dead", "harvested", "missing", "downed", "broken", "removed", "ingrowth"]
+      "description": "The database names, plus one a session needs. ingrowth: a tree the caller has not seen, once, in the step it appears. A tree an intervention took out is harvested.",
+      "enum": ["healthy", "stressed", "declining", "dead", "harvested", "missing", "downed", "broken", "ingrowth"]
     },
     "positive": { "type": "number", "exclusiveMinimum": 0 },
     "positive_or_null": { "type": ["number", "null"], "exclusiveMinimum": 0 },
@@ -120,7 +120,7 @@
       }
     },
     "reply_tree": {
-      "description": "One tree at the end of a step. A dead or removed tree is listed once, with its last living state. Extra columns pass through to the caller untouched.",
+      "description": "One tree at the end of a step. A dead or harvested tree is listed once, with its last living state. Extra columns pass through to the caller untouched.",
       "type": "object",
       "required": ["tree_entity_id", "tree_status_name", "dbh_cm", "height_m", "crown_width_m", "crown_base_height_m"],
       "properties": {
