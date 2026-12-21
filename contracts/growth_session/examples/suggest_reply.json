@@ -1,0 +1,11 @@
+{
+  "contract_version": 1,
+  "model": "SILVA",
+  "model_version": "0.0.0.9000",
+  "management_regime_name": "crop_tree_thinning",
+  "review_note": "provisional, not reviewed by a forester",
+  "marks": [
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000005", "role": "removal"},
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000009", "role": "removal"}
+  ]
+}

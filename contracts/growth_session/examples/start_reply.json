@@ -1,0 +1,18 @@
+{
+  "session": "s1a2b3",
+  "contract_version": 1,
+  "model": "SILVA",
+  "model_version": "0.0.0.9000",
+  "base_year": 2025,
+  "step_years": 5,
+  "periods": 2,
+  "simulated": 9,
+  "removed": 1,
+  "carried": [
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000011", "reason": "status 4 does not grow"},
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000012", "reason": "hazel (Corylus): a shrub, not in ForestElementsR's species table"}
+  ],
+  "dropped": [],
+  "notes": [],
+  "density_region": "08.03.03"
+}

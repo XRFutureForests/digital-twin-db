@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Growth session contract, version 1 (XRFF-805)**
+
+Added:
+- `contracts/growth_session/`: JSON Schema, examples and rules for growing a stand step by step in a VR session
+  through a model's own service. Column and status names are the ones of `ue_trees` and `trees.tree_status`; a unit
+  test checks them. The database itself is unchanged.
+
 **PathFinder sites removed**
 
 Removed:

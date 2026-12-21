@@ -1,0 +1,14 @@
+{
+  "status": "ok",
+  "contract": "growth_session",
+  "contract_version": 1,
+  "model": "SILVA",
+  "model_version": "0.0.0.9000",
+  "sites": ["demo_c_beech_pole", "ecosense"],
+  "interventions": ["remove"],
+  "management_regimes": [
+    {"management_regime_name": "crop_tree_thinning", "review_note": "provisional, not reviewed by a forester"},
+    {"management_regime_name": "target_diameter_harvest", "review_note": "provisional, not reviewed by a forester"}
+  ],
+  "sessions": 0
+}

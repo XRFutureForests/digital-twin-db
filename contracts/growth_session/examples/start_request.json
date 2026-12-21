@@ -1,0 +1,24 @@
+{
+  "contract_version": 1,
+  "site": "ecosense",
+  "base_year": 2025,
+  "periods": 2,
+  "seed": 1,
+  "interventions": [
+    {"type": "remove", "tree_entity_ids": ["00000000-0000-4000-8000-000000000003"]}
+  ],
+  "trees": [
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000001", "scientific_name": "Fagus sylvatica", "dbh_cm": 31.4, "height_m": 24.1, "crown_width_m": 6.2, "crown_base_height_m": 9.8, "x_m": 0.0, "y_m": 0.0, "tree_status_name": "healthy"},
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000002", "scientific_name": "Fagus sylvatica", "dbh_cm": 28.0, "height_m": 23.0, "crown_width_m": 5.6, "crown_base_height_m": 9.5, "x_m": 5.0, "y_m": 0.0, "tree_status_name": null},
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000003", "scientific_name": "Fagus sylvatica", "dbh_cm": 12.5, "height_m": 14.2, "crown_width_m": null, "crown_base_height_m": null, "x_m": 10.0, "y_m": 0.0, "tree_status_name": "healthy"},
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000004", "scientific_name": "Quercus robur", "dbh_cm": 40.3, "height_m": 25.5, "crown_width_m": 8.4, "crown_base_height_m": 10.1, "x_m": 15.0, "y_m": 0.0, "tree_status_name": null},
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000005", "scientific_name": "Fagus sylvatica", "dbh_cm": 22.7, "height_m": 20.9, "crown_width_m": 4.9, "crown_base_height_m": 9.0, "x_m": 0.0, "y_m": 5.0, "tree_status_name": "healthy"},
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000006", "scientific_name": "Fagus sylvatica", "dbh_cm": 35.2, "height_m": 25.0, "crown_width_m": 6.8, "crown_base_height_m": 10.4, "x_m": 5.0, "y_m": 5.0, "tree_status_name": null},
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000007", "scientific_name": "Quercus robur", "dbh_cm": 33.0, "height_m": 23.7, "crown_width_m": 7.0, "crown_base_height_m": 9.9, "x_m": 10.0, "y_m": 5.0, "tree_status_name": "healthy"},
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000008", "scientific_name": "Fagus sylvatica", "dbh_cm": 18.1, "height_m": 18.3, "crown_width_m": 4.2, "crown_base_height_m": 8.1, "x_m": 15.0, "y_m": 5.0, "tree_status_name": null},
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000009", "scientific_name": "Fagus sylvatica", "dbh_cm": 26.6, "height_m": 22.4, "crown_width_m": 5.4, "crown_base_height_m": 9.4, "x_m": 0.0, "y_m": 10.0, "tree_status_name": "healthy"},
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000010", "scientific_name": "Fagus sylvatica", "dbh_cm": 30.0, "height_m": 23.8, "crown_width_m": 6.0, "crown_base_height_m": 9.7, "x_m": 5.0, "y_m": 10.0, "tree_status_name": null},
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000011", "scientific_name": "Fagus sylvatica", "dbh_cm": 24.0, "height_m": 19.0, "crown_width_m": null, "crown_base_height_m": null, "x_m": 10.0, "y_m": 10.0, "tree_status_name": "dead"},
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000012", "scientific_name": "Corylus avellana", "dbh_cm": 5.0, "height_m": 5.5, "crown_width_m": 3.0, "crown_base_height_m": 0.5, "x_m": 15.0, "y_m": 10.0, "tree_status_name": null}
+  ]
+}
