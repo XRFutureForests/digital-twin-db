@@ -7,7 +7,7 @@
   "step_years": 5,
   "periods": 2,
   "simulated": 9,
-  "removed": 1,
+  "harvested": 1,
   "carried": [
     {"tree_entity_id": "00000000-0000-4000-8000-000000000011", "reason": "status 4 does not grow"},
     {"tree_entity_id": "00000000-0000-4000-8000-000000000012", "reason": "hazel (Corylus): a shrub, not in ForestElementsR's species table"}
