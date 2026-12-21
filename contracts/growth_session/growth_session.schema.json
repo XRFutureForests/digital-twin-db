@@ -101,9 +101,9 @@
       }
     },
     "start_reply": {
-      "description": "201 of POST /sessions. simulated + removed + carried + dropped = trees sent.",
+      "description": "201 of POST /sessions. simulated + harvested + carried + dropped = trees sent.",
       "type": "object",
-      "required": ["session", "contract_version", "model", "model_version", "base_year", "step_years", "periods", "simulated", "removed", "carried", "dropped", "notes"],
+      "required": ["session", "contract_version", "model", "model_version", "base_year", "step_years", "periods", "simulated", "harvested", "carried", "dropped", "notes"],
       "properties": {
         "session": { "type": "string", "pattern": "^[A-Za-z0-9]+$" },
         "contract_version": { "$ref": "#/definitions/contract_version" },
@@ -113,7 +113,7 @@
         "step_years": { "description": "Length of one step of this model. Informative: a period's own year is what counts.", "type": "integer", "minimum": 1 },
         "periods": { "type": "integer", "minimum": 1 },
         "simulated": { "type": "integer", "minimum": 0 },
-        "removed": { "description": "Number of sent trees the interventions took out.", "type": "integer", "minimum": 0 },
+        "harvested": { "description": "Number of sent trees the interventions took out.", "type": "integer", "minimum": 0 },
         "carried": { "description": "Trees that stay in the stand unchanged and never appear in a period reply (shrubs, standing dead).", "type": "array", "items": { "$ref": "#/definitions/tree_with_reason" } },
         "dropped": { "description": "Trees the model cannot grow; they never appear in a period reply.", "type": "array", "items": { "$ref": "#/definitions/tree_with_reason" } },
         "notes": { "description": "Assumptions the adapter made for this stand, to be shown or logged.", "type": "array", "items": { "type": "string" } }

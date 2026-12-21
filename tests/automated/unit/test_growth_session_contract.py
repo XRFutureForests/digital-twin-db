@@ -69,7 +69,7 @@ def test_status_and_role_names_are_the_databases():
 
 def test_counts_of_the_start_example():
     req, rep = EXAMPLES["start_request"], EXAMPLES["start_reply"]
-    assert rep["simulated"] + rep["removed"] + len(rep["carried"]) + len(rep["dropped"]) == len(req["trees"])
+    assert rep["simulated"] + rep["harvested"] + len(rep["carried"]) + len(rep["dropped"]) == len(req["trees"])
 
 
 def test_period_example_lists_every_growing_tree():
@@ -96,6 +96,7 @@ def broken(name, change):
         ("period_reply", lambda d: d["trees"][0].update(tree_status_name="removed")),  # a cut tree is harvested
         ("period_reply", lambda d: d.pop("year")),
         ("period_reply_ingrowth", lambda d: d["trees"][2].pop("x_m")),  # a new tree without a place
+        ("start_reply", lambda d: d.update(removed=d.pop("harvested"))),
         ("suggest_request", lambda d: d.pop("management_regime_name")),
         ("suggest_reply", lambda d: d["marks"][0].update(role="z_tree")),
         ("health_reply", lambda d: d.pop("model_version")),
