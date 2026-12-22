@@ -23,6 +23,9 @@ sends, step by step; nothing is written to the database. `silva-connector` is th
   Carried and dropped trees are named in the start reply only. Its `harvested` is a count.
 - To change the marking after some steps, start a new session from the last state: the living trees as `trees`,
   the last `year` as `base_year`, the first session's stand edge as `boundary`.
+- A live session repeats itself for the same ids and seed, but does not repeat a stored chain tree by tree: same
+  model, other random draw. SILVA draws the growth noise in the order of the ids, and a stored chain uses `tree_id`
+  where a session uses `tree_entity_id`.
 - An adapter refuses what it cannot do (400 with a reason). It never ignores a setting silently.
 - An adapter may add columns and top-level fields to a reply. A client keeps or skips them by name.
 
