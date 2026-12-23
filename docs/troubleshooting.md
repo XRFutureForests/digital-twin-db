@@ -49,7 +49,7 @@ network and the port every service connects to. Changing it is fine, but it chan
 | `generate_schema_docs.py --check` exits 1 | the schema changed without regenerating the docs | `python scripts/utils/generate_schema_docs.py`, commit both files |
 
 Expected after init: schemas `shared`, `trees`, `sensor`, `point_clouds`, `environments`,
-`imagery`, `forest_floor`; databases `postgres` and `_supabase` (with schemas `_analytics`,
+`imagery`, `forest_floor`, `biodiversity`, `management`, `field`; databases `postgres` and `_supabase` (with schemas `_analytics`,
 `_supavisor`); `SELECT count(*) FROM shared.taxa` returns one row per taxon in `data/lookups/taxa.csv`.
 
 ```bash

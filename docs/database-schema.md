@@ -43,13 +43,13 @@ Every table's columns, types, nullability, defaults, foreign keys (with `ON DELE
 
 ### 1.3 Schema Organization
 
-**Ten domain schemas** holding **99 tables** (2026-12-02), plus `public` (PostgREST-facing views):
+**Ten domain schemas** holding **100 tables** (2026-12-23), plus `public` (PostgREST-facing views):
 
 | Schema | Tables | Purpose | Main tables |
 |--------|-------:|---------|-------------|
 | `shared` | 39 | Reference and cross-domain data | locations, plots, sampling_designs, strata, scenarios, management_regimes, climate_pathways, variants, variant_types, taxa, campaigns, teams, processes, processing_jobs, attribute_provenance, audit_log, account_events, management_events, disturbance_events |
 | `trees` | 35 | Tree measurements per forest state, changes between inventories, re-identification, simulator output, tree structure | trees, stems, tree_changes, observations, entity_matches, phenology_observations, simulation_runs, growth_simulations, qsms, qsm_cylinders, tree_graph_edges, roots, crown_foliage_profiles, microhabitats, morphology lookups |
-| `management` | 7 | Forest management planning (§3.18) | areas, plans, features, feature_types, tree_marks, thinning_parameters, plan_locks |
+| `management` | 8 | Forest management planning (§3.18) | areas, plans, features, feature_types, tree_marks, thinning_parameters, plan_locks, planning_locations |
 | `field` | 1 | Field surveys merged against tree changes (§3.17) | tree_surveys |
 | `sensor` | 5 | Environmental sensor hardware and time-series | sensor_types, sensors, sensor_readings, sensor_tree_links, units |
 | `environments` | 1 | Climate and soil per location, scenario and period | environments |
@@ -69,7 +69,7 @@ Third Normal Form (3NF) throughout. JSONB is used selectively for semi-structure
 
 ## 2. Core Entity Relationship Diagram
 
-The core of the model: site → scenario → forest state (variant) → trees, with the sensor, environment, simulation and QSM branches. Every edge is a real foreign key, labelled with the FK column. `||` on the parent side means the FK is NOT NULL; `o|` means it is nullable (the child may exist without that parent). Entity names are `schema_table`. The complete ERD (all 72 tables) is [database-erd.dbml](database-erd.dbml).
+The core of the model: site → scenario → forest state (variant) → trees, with the sensor, environment, simulation and QSM branches. Every edge is a real foreign key, labelled with the FK column. `||` on the parent side means the FK is NOT NULL; `o|` means it is nullable (the child may exist without that parent). Entity names are `schema_table`. The complete ERD (all tables) is [database-erd.dbml](database-erd.dbml).
 
 ```mermaid
 erDiagram

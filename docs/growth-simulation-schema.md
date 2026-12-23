@@ -6,7 +6,7 @@ Where growth-simulator output lands: `trees.simulation_runs` (one row per run) a
 [trees.growth_simulations](database-dictionary.md#treesgrowth_simulations). How a SILVA run is
 started and what it writes: [silva-coupling.md](silva-coupling.md).
 
-**Last Updated:** 2026-10-30
+**Last Updated:** 2026-12-23
 
 ---
 
@@ -72,12 +72,11 @@ and `location_id` together) to avoid mixing runs and sites.
 |---|---|---|---|
 | `public.growth_simulations` (view) | SELECT | SELECT | SELECT |
 | `public.simulation_runs` (view) | SELECT | SELECT | SELECT |
-| `trees.growth_simulations` | — | — | — |
+| `trees.growth_simulations` (RLS) | SELECT | SELECT | — |
 | `trees.simulation_runs` (RLS) | SELECT | SELECT; INSERT if contributor; UPDATE / DELETE if curator | ALL |
 
-Both views run with their owner's rights, so they read the base tables for every caller.
-`trees.growth_simulations` has RLS off and no grants to the API roles; reads go through the
-view.
+Both views run with the caller's rights (`security_invoker`), so row-level security on the
+base tables applies, including the dataset access levels.
 
 ## Adding a simulator
 

@@ -11,7 +11,7 @@ design choices is in the knowledge hub, `03-DATA-TIER/digital-twin-database`.
 
 ## The ten schemas
 
-99 base tables across ten domain schemas, plus `public`, which holds the REST API: one view
+100 base tables across ten domain schemas, plus `public`, which holds the REST API: one view
 per table that the API exposes, the `ue_*` views for Unreal Engine, and the RPC functions.
 (`topology` is PostGIS's own schema, not part of the model.)
 
@@ -19,7 +19,7 @@ per table that the API exposes, the `ue_*` views for Unreal Engine, and the RPC 
 |---|---:|---|
 | `shared` | 39 | Locations, plots, sampling designs, strata, scenarios (`management_regimes` × `climate_pathways`), `variants`, `variant_types`, `taxa`, campaigns, management and disturbance events, processes and their parameters, `attribute_provenance`, `processing_jobs`, `audit_log` and its junction tables, `account_events`, teams, `lookup_registry`, soil and climate lookups |
 | `trees` | 35 | `trees` (one row per tree per variant), `stems`, `tree_changes` (changes laid over the newest measurement), `observations` + `entity_matches` (re-identification across campaigns), `phenology_observations`, `growth_simulations` + `simulation_runs` (SILVA output), `qsms` + `qsm_cylinders`, `tree_part_types`, `tree_graph_edges`, `roots`, `crown_foliage_profiles`, `microhabitats` + their types, `tree_status`, `data_source_types`, morphology and crown classification lookups |
-| `management` | 7 | Forest management planning: `areas`, `plans` (alternative plans per area), `features` (skid roads and other drawn features), `feature_types`, `tree_marks` (crop trees and removals), `thinning_parameters`, `plan_locks` |
+| `management` | 8 | Forest management planning: `areas`, `plans` (alternative plans per area), `features` (skid roads and other drawn features), `feature_types`, `tree_marks` (crop trees and removals), `thinning_parameters`, `plan_locks`, `planning_locations` (stands the planning app offers) |
 | `field` | 1 | `tree_surveys`: tree records surveyed in the field (QField), merged against `trees.tree_changes` |
 | `sensor` | 5 | `sensors`, `sensor_readings`, `sensor_types`, `units`, `sensor_tree_links` |
 | `environments` | 1 | `environments`: climate and soil values per location, scenario and period |
@@ -219,7 +219,7 @@ for both sites). `ue_trees` exposes flat `latitude` / `longitude` and projected 
 
 ### Row-level security
 
-95 of the 99 tables have RLS enabled. Anonymous requests and accounts without a role tier can
+96 of the 100 tables have RLS enabled. Anonymous requests and accounts without a role tier can
 only read; writes depend on the account's role tier and go through the `public` views and RPCs.
 Restricted campaigns and hidden trees are filtered from trees and from field surveys alike.
 Accounts and role tiers: [data-access-guide.md](data-access-guide.md#user-management).

@@ -141,7 +141,7 @@ Lookups live as CSVs in `data/lookups/` and refresh without a rebuild:
 
 ```bash
 python scripts/admin/refresh_lookups.py            # all tables
-python scripts/admin/refresh_lookups.py species    # one table
+python scripts/admin/refresh_lookups.py taxa       # one table
 python scripts/admin/refresh_lookups.py --list
 ```
 
@@ -200,7 +200,7 @@ SELECT * FROM shared.taxa LIMIT 5;
 
 For a file: `MSYS_NO_PATHCONV=1 docker exec -i dftdb-db psql -U supabase_admin -d postgres < file.sql`.
 
-Host-side Python scripts connect through `scripts/utils/db.py` in the `digital-twin` conda
+Host-side Python scripts connect through `scripts/utils/db.py` in the `digital-twin-db` conda
 environment.
 
 ### Unreal

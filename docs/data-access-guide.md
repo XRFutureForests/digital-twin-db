@@ -291,10 +291,10 @@ would allow them (RUNBOOK, "The planning app's database role").
 |------|-----|-----------------|
 | `anon` (**Consumer**) | Anyone with ANON_KEY | SELECT on all public views; `ue_sensor_state_at`, `ue_sensor_readings_latest` |
 | `authenticated`, no role claim (**read-only**) | A new account until a curator grants a role | SELECT; its own job history; no writes (since 2026-10-30 — before, it could write the metadata tables) |
-| `authenticated` + `role: contributor` (**Contributor**) | Field data collectors | Everything above, plus full CRUD on metadata tables (species, scenarios, plots, sensors, scanners, management/disturbance events, campaigns, processes, process parameters), INSERT/UPDATE on `locations` (no DELETE), INSERT on field-data tables and `sensor_readings`, `request_job()` |
-| `authenticated` + `role: curator` (**Curator**) | Team leads, trusted data managers | Everything above, plus UPDATE/DELETE on field-data tables, writes to `climate_pathways` / `management_regimes`, every job, and managing read-only/contributor accounts |
+| `authenticated` + `role: contributor` (**Contributor**) | Field data collectors | Everything above, plus full CRUD on metadata tables (species, scenarios, plots, sensors, scanners, management/disturbance events, campaigns, processes, process parameters), INSERT/UPDATE on `locations` (no DELETE), INSERT on field-data tables and `sensor_readings`, field surveys, tree corrections and harvests, own management plans, `request_job()` |
+| `authenticated` + `role: curator` (**Curator**) | Team leads, trusted data managers | Everything above, plus UPDATE/DELETE on field-data tables, writes to `climate_pathways` / `management_regimes`, resolving tree-change conflicts, any management plan, every job, and managing read-only/contributor accounts |
 | `authenticated` + `role: admin` (**Administrator**) | Lab administrators | Everything above, plus granting `curator` and `admin` |
-| `service_role` | The lab administrator, import scripts, connectors | Full access, bypasses RLS; the only caller of the five connector RPCs (`bulk_insert_readings`, `bulk_upsert_sensors`, `set_location_attributes`, `upsert_environment`, `refresh_soil_aggregates`); never share externally |
+| `service_role` | The lab administrator, import scripts, connectors | Full access, bypasses RLS; the only caller of the seven connector RPCs (`bulk_insert_readings`, `bulk_upsert_sensors`, `set_location_attributes`, `upsert_environment`, `refresh_soil_aggregates`, `replace_site_checklist`, `set_soil_map_unit`); never share externally |
 
 Field-data tables are the ones where a bad edit or delete actually costs something (cited measurements, growth-sim inputs): `trees`, `stems`, `point_clouds`, `environments`, `images`, `phenology_observations`, `deadwood`, `ground_vegetation`, `qsms`, `tree_graph_edges`, `roots`, `crown_foliage_profiles`, `simulation_runs`. `sensor_readings` is insert-only for every account: nobody but `service_role` can update or delete a reading. Rows that hang off a tree, sensor or QSM (stems, readings, roots, crown profiles, phenology, QSMs, cylinders, graph edges) can be added only where the parent's dataset is writable for the caller, the same rule as for trees and sensors themselves. Lookup tables (`variant_types`, `sensor_types`, morphology lookups, …) are not writable by any account. The full table-by-table rules are in [api-spec.md §2.2](api-spec.md#22-authorization-role-tiers-via-rls); the policies live in `supabase/migrations/` and call the `shared.is_contributor()` / `is_curator()` / `is_admin()` helpers.
 
@@ -339,7 +339,7 @@ Important for Unreal Engine:
 | `height_m` | Used for PCG tree scaling |
 | `age_years` | Used for Time Machine projection |
 
-All other columns: [Data Dictionary — trees.trees](database-dictionary.md). See [data/templates/DATA_PREPARATION_GUIDE.md](../data/templates/DATA_PREPARATION_GUIDE.md) for the full 23-column import template and field validation rules.
+All other columns: [Data Dictionary — trees.trees](database-dictionary.md). See [data/templates/DATA_PREPARATION_GUIDE.md](../data/templates/DATA_PREPARATION_GUIDE.md) for the full 24-column import template and field validation rules.
 
 ---
 
