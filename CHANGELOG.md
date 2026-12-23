@@ -13,6 +13,14 @@ Added:
   through a model's own service. Column and status names are the ones of `ue_trees` and `trees.tree_status`; a unit
   test checks them. The database itself is unchanged.
 
+**Age from height suspended**
+
+Changed:
+- `scripts/import/fill_missing_ages.py` no longer estimates a baseline age from height: the
+  parameters it took from `pylometree` 0.4.0 were not the ones of the paper it cited. It still
+  gives projected trees their baseline age plus the elapsed years. Stored ages from the old
+  parameters are unchanged until they are recomputed.
+
 **PathFinder sites removed**
 
 Removed:
