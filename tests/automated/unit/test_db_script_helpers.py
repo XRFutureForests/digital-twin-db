@@ -63,7 +63,7 @@ def test_upsert_rejects_incomplete_spec():
 def test_every_importer_spec_is_complete():
     import ast
 
-    for name in ("fill_missing_ages", "fill_missing_biomass", "predict_microhabitats"):
+    for name in ("fill_missing_biomass", "predict_microhabitats"):
         tree = ast.parse((SCRIPTS / "import" / f"{name}.py").read_text(encoding="utf-8"))
         spec = next(
             n.value

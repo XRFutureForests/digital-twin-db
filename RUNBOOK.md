@@ -305,7 +305,7 @@ python scripts/import/predict_microhabitats.py apply --location ecosense mathisl
 python scripts/import/fill_missing_heights.py
 (cd ../silva-connector && docker compose -f docker/docker-compose.yml run --rm silvar \
    Rscript /work/scripts/fill_allometry.R)          # crown + volume; needs PGPASSWORD
-python scripts/import/fill_missing_ages.py
+python scripts/import/fill_missing_ages.py      # projected trees only; age from height is suspended
 python scripts/import/fill_missing_biomass.py
 
 # 5. sensors and readings: run aquarius-connector and open-data-connector (see their READMEs),
