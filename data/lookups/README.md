@@ -7,12 +7,8 @@ This directory contains CSV files for all database lookup/reference tables. Thes
 ### Option 1: Full Rebuild (for new databases)
 
 1. **Edit CSVs here** to add/modify lookup data
-2. **Rebuild the database** to apply changes:
-
-   ```bash
-   cd docker
-   ./reset.sh
-   ```
+2. **Apply the changes** with `python scripts/admin/refresh_lookups.py`, or by a full rebuild
+   ([RUNBOOK.md §6](../../RUNBOOK.md#6-schema-changes-reset-and-rebuild); it deletes all data)
 
 3. At the end of the fresh init, `docker/volumes/db/refresh-lookups.sql` loads all CSVs into their respective tables
 

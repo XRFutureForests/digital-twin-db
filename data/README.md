@@ -21,7 +21,7 @@ data/
 │   ├── bark_characteristics.csv # Bark feature classifications
 │   └── README.md               # How to edit lookup tables
 ├── templates/                  # Import templates & guides
-│   ├── trees_import_template.csv    # 22-column tree import template
+│   ├── trees_import_template.csv    # 24-column tree import template
 │   ├── sensors_import_template.csv  # 15-column sensor import template
 │   ├── DATA_PREPARATION_GUIDE.md    # Step-by-step data preparation
 │   └── README.md                    # Template field specifications
@@ -41,7 +41,7 @@ These CSV files are the **source of truth** for database reference data. They ar
 ### How It Works
 
 1. Edit CSV files in `lookups/` to add/modify lookup values
-2. Rebuild the database: `cd docker && ./reset.sh`
+2. Rebuild the database (the full rebuild in [RUNBOOK.md §6](../RUNBOOK.md#6-schema-changes-reset-and-rebuild); it deletes all data)
 3. The new values are automatically loaded
 
 ### Files
@@ -86,7 +86,7 @@ Template CSVs define the expected format for importing tree and sensor data.
 
 ### Template Columns
 
-**Trees** (22 columns): LocationID, PlotID, CampaignID, SpeciesID, VariantTypeID, DataSourceType, Latitude, Longitude, SourceCRS, DBH_cm, Height_m, TreeStatusID, CrownWidth_m, CrownBaseHeight_m, Age_years, HealthScore, TaperTypeID, StraightnessTypeID, BranchingPatternID, BarkCharacteristicID, FieldNotes, MeasurementDate
+**Trees** (24 columns): LocationName, LocationID, PlotID, TreeNumber, CampaignID, SpeciesID, VariantTypeID, DataSourceType, Latitude, Longitude, SourceCRS, DBH_cm, Height_m, TreeStatusID, CrownWidth_m, CrownBaseHeight_m, Age_years, HealthScore, TaperTypeID, StraightnessTypeID, BranchingPatternID, BarkCharacteristicID, FieldNotes, MeasurementDate
 
 **Sensors** (15 columns): LocationID, CampaignID, SensorTypeID, SensorModel, SerialNumber, Latitude, Longitude, SourceCRS, InstallationHeight_m, SamplingInterval_seconds, InstallationDate, Unit, IsActive, TreeLinkID, Notes
 
@@ -155,7 +155,7 @@ Mathisle forest plot tree inventory.
 
 ```bash
 # Import tree data from prepared CSV (see data/templates/ for format)
-conda activate digital-twin
+conda activate digital-twin-db
 # (the variant first: scripts/seed/ecosense_baseline_variant.sql)
 python scripts/import/import_trees.py data/imports/ecosense_trees_import.csv --variant baseline_2025
 

@@ -131,7 +131,7 @@ To reset the database, follow the procedure in
 python scripts/admin/refresh_lookups.py
 
 # Refresh specific table
-python scripts/admin/refresh_lookups.py species
+python scripts/admin/refresh_lookups.py taxa
 
 # List available tables
 python scripts/admin/refresh_lookups.py --list
