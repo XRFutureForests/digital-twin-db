@@ -38,7 +38,8 @@ See [../lookups/README.md](../lookups/README.md) for adding new lookup values.
 | Column | Required | Type | Description |
 |--------|----------|------|-------------|
 | `LocationID` | ✓ | Integer | FK to `shared.Locations` |
-| `PlotID` | | Integer | FK to `shared.Plots` (sub-plot within location) |
+| `LocationName` | | Text | Site name in `shared.locations`; takes precedence over `LocationID` |
+| `PlotID` | | Integer | Plot number within the location (`shared.plots.plot_number`) |
 | `CampaignID` | | Integer | FK to `shared.Campaigns` (data collection campaign) |
 | `SpeciesID` | recommended | Integer | FK to `shared.taxa` (`taxon_id`) (NULL = unknown) |
 | `VariantTypeID` | | Integer | FK to `shared.VariantTypes` (1=original, 2=processed, 3=manual, 8=repeat_measurement) |
@@ -81,15 +82,9 @@ See [../lookups/README.md](../lookups/README.md) for adding new lookup values.
 
 ### Location Lookup
 
-| LocationID | LocationName |
-|------------|--------------|
-| 1 | University Forest Plot A |
-| 2 | University Forest Plot B |
-| 3 | Black Forest Test Site |
-| 4 | Mathisle |
-| 5 | Ecosense_MixedPlot |
+Sites in `data/lookups/locations.csv`: `ecosense` and `mathisle`. The database assigns their ids.
 
-> Query current locations: `SELECT LocationID, LocationName FROM shared.Locations;`
+> Query current locations: `SELECT location_id, location_name FROM shared.locations;`
 
 ---
 
