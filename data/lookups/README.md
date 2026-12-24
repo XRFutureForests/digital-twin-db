@@ -7,14 +7,10 @@ This directory contains CSV files for all database lookup/reference tables. Thes
 ### Option 1: Full Rebuild (for new databases)
 
 1. **Edit CSVs here** to add/modify lookup data
-2. **Rebuild the database** to apply changes:
+2. **Apply the changes** with `python scripts/admin/refresh_lookups.py`, or by a full rebuild
+   ([RUNBOOK.md §6](../../RUNBOOK.md#6-schema-changes-reset-and-rebuild); it deletes all data)
 
-   ```bash
-   cd docker
-   ./reset.sh
-   ```
-
-3. The init script `30-load-lookup-tables.sql` loads all CSVs into their respective tables
+3. At the end of the fresh init, `docker/volumes/db/refresh-lookups.sql` loads all CSVs into their respective tables
 
 ### Option 2: Refresh Without Rebuild (for running databases)
 
@@ -52,7 +48,7 @@ SELECT * FROM shared.refresh_lookup('sensor_types');
 
 | File | Target Table | Description |
 |------|--------------|-------------|
-| `species.csv` | `shared.Species` | Tree species with growth characteristics |
+| `taxa.csv` | `shared.taxa` | Taxa (tree species and other organisms): GBIF key, rank and higher taxonomy, tree traits |
 | `soil_types.csv` | `shared.SoilTypes` | USDA soil classification |
 | `climate_zones.csv` | `shared.ClimateZones` | Köppen climate zones |
 | `variant_types.csv` | `shared.VariantTypes` | Data variant classifications |
@@ -89,9 +85,17 @@ SELECT * FROM shared.refresh_lookup('sensor_types');
 | `axis_structures.csv` | `trees.AxisStructures` | Main axis structure (single leader/polycormic) |
 | `growth_forms.csv` | `trees.GrowthForms` | General growth form classifications |
 
+### Management Schema
+
+First loaded by the migration that creates the table, then by `refresh_all_lookups()` like every other lookup. The ids are fixed: the planning app filters on them.
+
+| File | Target Table | Description |
+|------|--------------|-------------|
+| `feature_types.csv` | `management.feature_types` | Kinds of features drawn in a planning variant |
+
 ## Adding New Species
 
-Edit `species.csv` and add a new row:
+Edit `taxa.csv` and add a new row:
 
 ```csv
 Common Oak,Quercus petraea,35,180,500,slow,moderate
@@ -167,7 +171,7 @@ Before rebuilding the database, you can validate your CSV files:
 
 ```bash
 # Check for duplicate species
-awk -F',' 'NR>1 {print $2}' species.csv | sort | uniq -d
+awk -F',' 'NR>1 {print $2}' taxa.csv | sort | uniq -d
 
 # Check for duplicate locations
 awk -F',' 'NR>1 {print $1}' locations.csv | sort | uniq -d

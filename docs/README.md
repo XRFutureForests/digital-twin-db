@@ -7,7 +7,7 @@ what the database is, and [RUNBOOK.md](../RUNBOOK.md) for how to run and load it
 
 | Document | Contents |
 |----------|----------|
-| [database-overview.md](database-overview.md) | The seven schemas, how they connect, key patterns, working query examples |
+| [database-overview.md](database-overview.md) | The ten schemas, how they connect, tree history, management planning, key patterns, working query examples |
 | [database-dictionary.md](database-dictionary.md) | Generated: every table, column, type, constraint and DB comment, plus the `public` views |
 | [database-erd.dbml](database-erd.dbml) | Generated ERD (DBML) |
 | [database-schema.md](database-schema.md) | Conventions, column semantics, constraints, indexes and data types |
@@ -15,6 +15,7 @@ what the database is, and [RUNBOOK.md](../RUNBOOK.md) for how to run and load it
 | [growth-simulation-schema.md](growth-simulation-schema.md) | `trees.simulation_runs` and `trees.growth_simulations`: tables, views, permissions |
 | [citygml-qsm-mapping.md](citygml-qsm-mapping.md) | Column-by-column mapping to the CityGML conceptual tree model |
 | [level-of-detail-vocabulary.md](level-of-detail-vocabulary.md) | What `lod` means in the database, and the detail terms used with growpy |
+| [sampling-designs-and-stand-summaries.md](sampling-designs-and-stand-summaries.md) | Sampling designs, inclusion rules, strata, expansion factors, census site plots; per-hectare stand summaries with standard error, sampling error % and confidence interval |
 
 `database-dictionary.md` and `database-erd.dbml` are written by
 `scripts/utils/generate_schema_docs.py` from the live database — regenerate them after a

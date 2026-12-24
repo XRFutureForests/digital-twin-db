@@ -27,10 +27,8 @@ htmlcov/
 .env.*
 !.env.example
 
-# AI agent tooling (dev branch only - kept off main for a clean public tree)
+# Claude Code local
 .claude/
-AGENTS.md
-CLAUDE.md
 
 # Test results (manual test outputs)
 tests/manual/results/
@@ -62,3 +60,5 @@ tests/manual/results/
 # No repo-root tmp/, temp/ or outputs/ - scratch lives in data/tmp/.
 /data/output/
 /data/tmp/
+/data/input/marteloscopes/*/
+/data/input/paillet2019/*.csv

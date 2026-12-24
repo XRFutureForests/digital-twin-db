@@ -6,7 +6,7 @@ Where growth-simulator output lands: `trees.simulation_runs` (one row per run) a
 [trees.growth_simulations](database-dictionary.md#treesgrowth_simulations). How a SILVA run is
 started and what it writes: [silva-coupling.md](silva-coupling.md).
 
-**Last Updated:** 2026-10-30
+**Last Updated:** 2026-12-23
 
 ---
 
@@ -15,7 +15,7 @@ started and what it writes: [silva-coupling.md](silva-coupling.md).
 | Table | One row per | Key columns |
 |---|---|---|
 | `trees.simulation_runs` | simulator run | `simulation_run_id` (UUID PK), `location_id`, `scenario_id`, `base_variant_id` → `shared.variants`, `base_year`, `horizon_years`, `simulator_name`, `simulator_version`, `process_id`, `seed`, `is_mortality_enabled`, `is_promoted`, `run_params` (JSONB object) |
-| `trees.growth_simulations` | tree × projected year of one run | `simulation_run_id` → `trees.simulation_runs`, `tree_entity_id`, `base_tree_id` → `trees.trees`, `location_id`, `plot_id`, `scenario_id`, `species_id`, `projection_year`, `time_delta_yrs`, per-tree dimensions, `is_mortality`, stand aggregates |
+| `trees.growth_simulations` | tree × projected year of one run | `simulation_run_id` → `trees.simulation_runs`, `tree_entity_id`, `base_tree_id` → `trees.trees`, `location_id`, `plot_id`, `scenario_id`, `taxon_id`, `projection_year`, `time_delta_yrs`, per-tree dimensions, `is_mortality`, stand aggregates |
 
 - `tree_entity_id` is the physical tree's UUID, the same one `trees.trees` uses across variants.
   It joins projections to measured rows; it has no foreign key.
@@ -72,12 +72,11 @@ and `location_id` together) to avoid mixing runs and sites.
 |---|---|---|---|
 | `public.growth_simulations` (view) | SELECT | SELECT | SELECT |
 | `public.simulation_runs` (view) | SELECT | SELECT | SELECT |
-| `trees.growth_simulations` | — | — | — |
+| `trees.growth_simulations` (RLS) | SELECT | SELECT | — |
 | `trees.simulation_runs` (RLS) | SELECT | SELECT; INSERT if contributor; UPDATE / DELETE if curator | ALL |
 
-Both views run with their owner's rights, so they read the base tables for every caller.
-`trees.growth_simulations` has RLS off and no grants to the API roles; reads go through the
-view.
+Both views run with the caller's rights (`security_invoker`), so row-level security on the
+base tables applies, including the dataset access levels.
 
 ## Adding a simulator
 

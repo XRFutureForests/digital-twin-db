@@ -15,6 +15,7 @@ The digital twin DB stores multiple **forest states** in a strict three-level hi
 | **Variant** | A snapshot in that regime's timeline (baseline → growth → intervention) | `baseline_2025`, `silva_2035` |
 | **VariantType** | How the data was produced | `original`, `simulated_growth`, `model_output` |
 | **Tree row** | One tree's state at one time step | Tree #42 at height 22.5m in year 2035 |
+| **Observation** | One tree as one campaign measured or detected it; evidence, not a forest state | a field record, a stem detected in a laser scan |
 
 ### Three-level hierarchy
 
@@ -47,6 +48,82 @@ The scenario **name follows one grammar** — `<pathway>` (a climate bucket, reg
 One physical tree (identified by `tree_entity_id`) can appear in many rows in `trees.trees` — one per variant. All trees at the same time step share the same `variant_id`. This is what enables UE "time travel": query by `variant_id` to load the complete forest at one point in time.
 
 **Variants vs. data corrections:** A new Variant is for a distinct forest state. If you find a typo or missed measurement in an existing record, fix it with a plain UPDATE — not a new variant. The DB has AFTER UPDATE audit triggers that log the change automatically. See [data-access-guide.md](data-access-guide.md#correcting-data--field-updates-vs-new-variants).
+
+---
+
+## Observations and re-identification
+
+A variant holds each physical tree at most once: `trees.trees` is unique on
+`(variant_id, tree_entity_id)` since 2026-11-04 (XRFF-465). What each campaign saw of a tree is
+kept beside the variants, in two tables:
+
+| Table | One row per | Holds |
+|---|---|---|
+| `trees.observations` | tree as one campaign measured or detected it | `campaign_id`, `observed_on`; a field tree points at its tree row (`tree_id`); a detection from a point cloud carries its own `position`, `dbh_cm`, `height_m`, `position_uncertainty_m`, `point_cloud_id` and `instance_id` |
+| `trees.entity_matches` | decision about one observation | the `tree_entity_id` it belongs to, `decision` (`matched`, `new`, `ambiguous`), `method`, `score`, `reference_campaign_id`, `decided_by`, `decided_at`; a revision supersedes the earlier decision, which is kept, so exactly one is current per observation |
+
+How observations relate to variants:
+
+- **A field inventory fills a measured variant.** Each of its tree rows also gets an observation,
+  decided `new` (method `first_campaign`, or `single_campaign` where it is the site's only one).
+- **A detection matched to a field tree stays an observation of that tree.** It is not copied
+  into the field variant, so `plot_summaries` and `stand_summaries` count every tree once.
+- **A detection with no counterpart** (`new`) becomes a tree row in a separate variant of type
+  `processed` with `data_source_type` `lidar`, never in the field variant. No such variant exists
+  yet.
+- **An ambiguous detection** waits for review and belongs to no variant.
+- **A repeat measurement** would be a variant of type `repeat_measurement` (reserved, unused),
+  whose trees keep their `tree_entity_id` through the matches. When a laser scan qualifies is
+  proposed, not decided: knowledge hub, `03-DATA-TIER/3dtrees-db-adjustment-plan`.
+
+**How a decision is made** (XRFF-728, owner decision 2026-12-01: every tree import checks for
+matches). An importer loads its trees as observations, then calls
+`trees.record_observation_matches(observation_ids, reference_campaign_id, decided_by)`, which
+runs `trees.match_observations()` and stores one decision per observation. The rule, in the
+location's projected CRS against the current trees there (`trees.v_trees_latest`):
+
+1. Remove the median offset between the two datasets: a first pass finds confident pairs and
+   their median shift (a GNSS or registration offset); skipped below 10 pairs.
+2. Pair each observation with its nearest tree. Farther than 1.0 m → `new`, with a fresh
+   `tree_entity_id` for the importer to use.
+3. `matched` only when the two are each other's nearest partner, the DBH ratio (observation /
+   tree) is within 0.7–1.4 (without a DBH on both: the height ratio within 0.8–1.25; without
+   either: position alone), and no other compatible tree or observation is within 0.5 m of that
+   distance.
+4. Tie-break (2026-12-02): a pair that would be ambiguous is matched when, among the compatible
+   trees within 0.5 m of the nearest one, exactly one agrees best on tree number
+   (`source_attributes->>'tree_number'` against `trees.tree_number`) and then species
+   (`taxon_id`), and seen from that tree the observation is likewise the only best one. Agreement
+   only breaks ties; a different number or species never vetoes a match. Otherwise `ambiguous`:
+   the candidate is named in the decision's notes and nothing is linked until a curator decides.
+   A tree never gets two matches.
+
+`scripts/import/import_trees.py` and `import_tls_observations.py` use it (RUNBOOK §3, "Matching").
+`score` is 1 − distance / 1.0 m. Thresholds are parameters of both functions and are written
+into each decision's notes; the method is the `shared.processes` row "Tree matching on import"
+v1. A rerun keeps unchanged decisions and supersedes changed ones. `match_observations()` alone
+writes nothing, so an importer can show the outcome in a dry run. Checked against the ECOSENSE
+TLS reference join: all 1,057 reference matches land on the same tree, also after shifting the
+scan by 0.6 / −0.4 m; with heights only, 747 of 871 match and none on a wrong tree
+(test `20261202110000_tree_matching.test.sql`).
+
+On dev the two inventories hold 2,225 observations, all `new`; the ECOSENSE leaf-on TLS scan
+holds 1,163, of which 1,057 are `matched` and 106 `ambiguous`, so it adds no tree rows.
+
+```
+# Every current decision about one physical tree, across campaigns
+GET /rest/v1/current_entity_matches?tree_entity_id=eq.<uuid>
+
+# Detections of one campaign still waiting for review
+GET /rest/v1/current_entity_matches?campaign_id=eq.<id>&decision=eq.ambiguous
+
+# Detections of one campaign that are in no variant, with their own measurements
+GET /rest/v1/observations?campaign_id=eq.<id>&tree_id=is.null
+```
+
+Growth projections have a similar split: `trees.simulation_runs` and `trees.growth_simulations`
+keep every run's raw trajectory side by side, and promotion writes the projected variants
+(`silva_2030`, …) that clients read. See [growth-simulation-schema.md](growth-simulation-schema.md).
 
 ---
 
@@ -88,7 +165,7 @@ trees.trees                   ← one row per tree per time step
   scenario_id    FK → shared.scenarios    ← copy of the variant's scenario, set by the writers (no trigger)
   variant_type_id FK → shared.variant_types ← copy of the variant's type (NOT NULL)
   plot_id        FK → shared.plots        ← sub-plot within the site
-  height_m, position, position_original, species_id, age_years, ...
+  height_m, position, position_original, taxon_id, age_years, ...
 ```
 
 `tree_id` is the row PK (auto-increment, changes each time a tree is inserted). `tree_entity_id` is the stable physical-tree UUID — use it to track one tree across all variants/time steps. `variant_id` is the group selector used by UE to load a complete forest state.
@@ -246,12 +323,13 @@ curl -X POST "http://localhost:8000/rest/v1/variants" \
   -d '{"location_id": <location_id>, "scenario_id": <new_id>, "variant_type_id": 4, "variant_name": "silva_2060", "simulation_year": 2060, "time_delta_yrs": 35, "sort_order": 7, "parent_variant_id": <prev_id>}'
 ```
 
-Tree rows for a new variant must carry its `variant_id`, `scenario_id` and `variant_type_id`.
-SILVA projections are written this way by silva-connector ([silva-coupling.md](silva-coupling.md)).
-`scripts/import/import_trees.py` does **not** set them — it writes `scenario_id = NULL` and no
-`variant_id` — so a CSV import is assigned to its variant afterwards by a seed script such as
-`scripts/seed/ecosense_baseline_variant.sql`, which creates `natural_growth` and
-`baseline_2025` and attaches the imported trees.
+Every tree row needs its `variant_id` (required since 2026-11-09, XRFF-661). Its `scenario_id`,
+`location_id` and `variant_type_id` are filled from the variant when left out, and refused when
+they disagree with it (`trees_variant_fkey`); deleting a variant deletes its trees. SILVA
+projections are written by silva-connector ([silva-coupling.md](silva-coupling.md)). A CSV
+import names its variant: the variant is created first, for the measured state by a seed
+script such as `scripts/seed/ecosense_baseline_variant.sql` (`natural_growth` with
+`baseline_2025`), then `scripts/import/import_trees.py <csv> --variant baseline_2025` fills it.
 
 ---
 

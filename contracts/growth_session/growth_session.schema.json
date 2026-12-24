@@ -1,0 +1,237 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "growth_session",
+  "description": "Growth session contract, version 1 (XRFF-805). A growth model behind a small HTTP service grows a stand the caller sends, and nothing is written to the database. Column and status names are the ones of public.ue_trees and trees.tree_status. Each message is one entry under definitions; README.md maps endpoints to entries. Units are in the names: cm, m, m3, years.",
+  "definitions": {
+    "contract_version": { "const": 1 },
+    "tree_entity_id": {
+      "description": "ue_trees.tree_entity_id: the tree across variants. Text; the service only compares it.",
+      "type": "string",
+      "minLength": 1
+    },
+    "tree_status_db": {
+      "description": "trees.tree_status.tree_status_name.",
+      "enum": ["healthy", "stressed", "declining", "dead", "harvested", "missing", "downed", "broken"]
+    },
+    "tree_status_reply": {
+      "description": "The database names, plus one a session needs. ingrowth: a tree the caller has not seen, once, in the step it appears. A tree an intervention took out is harvested.",
+      "enum": ["healthy", "stressed", "declining", "dead", "harvested", "missing", "downed", "broken", "ingrowth"]
+    },
+    "positive": { "type": "number", "exclusiveMinimum": 0 },
+    "positive_or_null": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+    "not_negative_or_null": { "type": ["number", "null"], "minimum": 0 },
+    "site": {
+      "description": "A site key. The adapter resolves it from its own site files, so the caller never sees a model's site vocabulary. An object holds the adapter's own values inline and is for that adapter's tests.",
+      "oneOf": [
+        { "type": "string", "pattern": "^[a-z0-9_]+$" },
+        { "type": "object" }
+      ]
+    },
+    "boundary": {
+      "description": "Optional stand boundary: [x_m, y_m] corners in the trees' coordinates, not closed. Without it the adapter derives one from the tree positions.",
+      "type": "array",
+      "minItems": 3,
+      "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }
+    },
+    "base_year": {
+      "description": "Calendar year the sent stand describes (ue_trees.simulation_year).",
+      "type": "integer",
+      "minimum": 1800,
+      "maximum": 2200
+    },
+    "seed": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+    "request_tree": {
+      "description": "One tree of the stand. x_m and y_m are metres in any flat coordinate system, the same for all trees. Extra columns are allowed and ignored.",
+      "type": "object",
+      "required": ["tree_entity_id", "scientific_name", "dbh_cm", "height_m", "x_m", "y_m"],
+      "properties": {
+        "tree_entity_id": { "$ref": "#/definitions/tree_entity_id" },
+        "scientific_name": { "type": ["string", "null"] },
+        "dbh_cm": { "$ref": "#/definitions/positive_or_null" },
+        "height_m": { "$ref": "#/definitions/positive_or_null" },
+        "x_m": { "type": ["number", "null"] },
+        "y_m": { "type": ["number", "null"] },
+        "crown_width_m": { "$ref": "#/definitions/positive_or_null" },
+        "crown_base_height_m": { "$ref": "#/definitions/not_negative_or_null" },
+        "age_years": { "$ref": "#/definitions/not_negative_or_null" },
+        "tree_status_name": {
+          "description": "Null reads as living.",
+          "oneOf": [{ "type": "null" }, { "$ref": "#/definitions/tree_status_db" }]
+        }
+      }
+    },
+    "stand_trees": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/request_tree" } },
+    "intervention": {
+      "description": "Applied to the sent stand before the first step. remove: takes trees out. plant: reserved; an adapter that cannot plant refuses it.",
+      "type": "object",
+      "required": ["type"],
+      "properties": { "type": { "enum": ["remove", "plant"] } },
+      "if": { "properties": { "type": { "const": "remove" } } },
+      "then": {
+        "required": ["tree_entity_ids"],
+        "properties": {
+          "type": { "const": "remove" },
+          "tree_entity_ids": { "type": "array", "items": { "$ref": "#/definitions/tree_entity_id" } }
+        },
+        "additionalProperties": false
+      }
+    },
+    "start_request": {
+      "description": "POST /sessions. A name the contract does not know is refused, so a setting is never ignored without a word.",
+      "type": "object",
+      "required": ["contract_version", "site", "base_year", "periods", "trees"],
+      "properties": {
+        "contract_version": { "$ref": "#/definitions/contract_version" },
+        "site": { "$ref": "#/definitions/site" },
+        "base_year": { "$ref": "#/definitions/base_year" },
+        "periods": { "description": "Number of steps the session may take. Their length is the adapter's (start_reply.step_years).", "type": "integer", "minimum": 1 },
+        "seed": { "$ref": "#/definitions/seed" },
+        "boundary": { "$ref": "#/definitions/boundary" },
+        "trees": { "$ref": "#/definitions/stand_trees" },
+        "interventions": { "type": "array", "items": { "$ref": "#/definitions/intervention" } }
+      },
+      "additionalProperties": false
+    },
+    "tree_with_reason": {
+      "type": "object",
+      "required": ["tree_entity_id", "reason"],
+      "properties": {
+        "tree_entity_id": { "$ref": "#/definitions/tree_entity_id" },
+        "reason": { "type": "string" }
+      }
+    },
+    "start_reply": {
+      "description": "201 of POST /sessions. simulated + harvested + carried + dropped = trees sent.",
+      "type": "object",
+      "required": ["session", "contract_version", "model", "model_version", "base_year", "step_years", "periods", "simulated", "harvested", "carried", "dropped", "notes"],
+      "properties": {
+        "session": { "type": "string", "pattern": "^[A-Za-z0-9]+$" },
+        "contract_version": { "$ref": "#/definitions/contract_version" },
+        "model": { "type": "string" },
+        "model_version": { "type": "string" },
+        "base_year": { "$ref": "#/definitions/base_year" },
+        "step_years": { "description": "Length of one step of this model. Informative: a period's own year is what counts.", "type": "integer", "minimum": 1 },
+        "periods": { "type": "integer", "minimum": 1 },
+        "simulated": { "type": "integer", "minimum": 0 },
+        "harvested": { "description": "Number of sent trees the interventions took out.", "type": "integer", "minimum": 0 },
+        "carried": { "description": "Trees that stay in the stand unchanged and never appear in a period reply (shrubs, standing dead).", "type": "array", "items": { "$ref": "#/definitions/tree_with_reason" } },
+        "dropped": { "description": "Trees the model cannot grow; they never appear in a period reply.", "type": "array", "items": { "$ref": "#/definitions/tree_with_reason" } },
+        "notes": { "description": "Assumptions the adapter made for this stand, to be shown or logged.", "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "reply_tree": {
+      "description": "One tree at the end of a step. A dead or harvested tree is listed once, with its last living state. Extra columns pass through to the caller untouched.",
+      "type": "object",
+      "required": ["tree_entity_id", "tree_status_name", "dbh_cm", "height_m", "crown_width_m", "crown_base_height_m"],
+      "properties": {
+        "tree_entity_id": { "$ref": "#/definitions/tree_entity_id" },
+        "tree_status_name": { "$ref": "#/definitions/tree_status_reply" },
+        "dbh_cm": { "$ref": "#/definitions/positive" },
+        "height_m": { "$ref": "#/definitions/positive" },
+        "crown_width_m": { "description": "Crown diameter, not radius (ue_trees.crown_width_m).", "$ref": "#/definitions/not_negative_or_null" },
+        "crown_base_height_m": { "$ref": "#/definitions/not_negative_or_null" },
+        "volume_m3": { "description": "trees.trees.volume_m3; optional.", "$ref": "#/definitions/not_negative_or_null" },
+        "crown_radius_m": { "description": "Not part of the contract; the name before version 1.", "not": {} }
+      },
+      "if": { "properties": { "tree_status_name": { "const": "ingrowth" } } },
+      "then": {
+        "description": "A new tree comes as a full row. Its id is assigned by the adapter and unique in the session.",
+        "required": ["scientific_name", "x_m", "y_m"],
+        "properties": {
+          "scientific_name": { "type": "string", "minLength": 1 },
+          "x_m": { "type": "number" },
+          "y_m": { "type": "number" }
+        }
+      }
+    },
+    "period_reply": {
+      "description": "200 of POST /sessions/<session>/next: the stand after one more step.",
+      "type": "object",
+      "required": ["session", "period", "year", "last", "trees"],
+      "properties": {
+        "session": { "type": "string" },
+        "period": { "type": "integer", "minimum": 1 },
+        "year": { "description": "Calendar year of this state. The caller reads it here and never derives it.", "type": "integer" },
+        "last": { "description": "True on the final step; the service forgets the session after it.", "type": "boolean" },
+        "trees": { "type": "array", "items": { "$ref": "#/definitions/reply_tree" } },
+        "regeneration": { "description": "Reserved: regeneration below tree size, not single trees. Its content is not defined in version 1.", "type": "object" }
+      }
+    },
+    "treatment": {
+      "description": "Model-neutral treatment vocabulary. mark: trees with a role; thin: type and strength; harvest: type; plant: species and density; retain: trees kept for good. Only the type names are fixed in version 1; the parameters of thin, harvest and plant are reserved. An adapter refuses a type it does not serve.",
+      "type": "object",
+      "required": ["type"],
+      "properties": { "type": { "enum": ["mark", "thin", "harvest", "plant", "retain"] } }
+    },
+    "suggest_request": {
+      "description": "POST /suggest, optional per model: the manager. Stateless; send the stand as it is now, a grown one included.",
+      "type": "object",
+      "required": ["contract_version", "site", "base_year", "trees"],
+      "oneOf": [{ "required": ["management_regime_name"] }, { "required": ["treatments"] }],
+      "properties": {
+        "contract_version": { "$ref": "#/definitions/contract_version" },
+        "site": { "$ref": "#/definitions/site" },
+        "base_year": { "$ref": "#/definitions/base_year" },
+        "seed": { "$ref": "#/definitions/seed" },
+        "boundary": { "$ref": "#/definitions/boundary" },
+        "trees": { "$ref": "#/definitions/stand_trees" },
+        "management_regime_name": { "description": "shared.management_regimes.management_regime_name, one that /health lists.", "type": "string" },
+        "treatments": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/treatment" } }
+      },
+      "additionalProperties": false
+    },
+    "mark": {
+      "description": "A row of management.tree_marks: the same list a user makes by hand.",
+      "type": "object",
+      "required": ["tree_entity_id", "role"],
+      "properties": {
+        "tree_entity_id": { "$ref": "#/definitions/tree_entity_id" },
+        "role": { "enum": ["crop_tree", "removal", "habitat_tree"] }
+      }
+    },
+    "suggest_reply": {
+      "type": "object",
+      "required": ["contract_version", "model", "model_version", "management_regime_name", "review_note", "marks"],
+      "properties": {
+        "contract_version": { "$ref": "#/definitions/contract_version" },
+        "model": { "type": "string" },
+        "model_version": { "type": "string" },
+        "management_regime_name": { "type": "string" },
+        "review_note": { "description": "To be shown with the suggestion; null once a forester has reviewed the rules.", "type": ["string", "null"] },
+        "marks": { "type": "array", "items": { "$ref": "#/definitions/mark" } }
+      }
+    },
+    "health_reply": {
+      "description": "200 of GET /health: which model answers and what it offers.",
+      "type": "object",
+      "required": ["status", "contract", "contract_version", "model", "model_version", "sites", "interventions", "management_regimes"],
+      "properties": {
+        "status": { "const": "ok" },
+        "contract": { "const": "growth_session" },
+        "contract_version": { "$ref": "#/definitions/contract_version" },
+        "model": { "description": "The name trees.simulation_runs.simulator_name uses.", "type": "string" },
+        "model_version": { "type": "string" },
+        "sites": { "type": "array", "items": { "type": "string" } },
+        "interventions": { "type": "array", "items": { "enum": ["remove", "plant"] } },
+        "management_regimes": {
+          "description": "What POST /suggest accepts; empty when the model has no manager.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["management_regime_name", "review_note"],
+            "properties": {
+              "management_regime_name": { "type": "string" },
+              "review_note": { "type": ["string", "null"] }
+            }
+          }
+        }
+      }
+    },
+    "error_reply": {
+      "description": "400: the request; 404: no such session, or it is finished; 405: method; 500: the model.",
+      "type": "object",
+      "required": ["error"],
+      "properties": { "error": { "type": "string", "minLength": 1 } }
+    }
+  }
+}

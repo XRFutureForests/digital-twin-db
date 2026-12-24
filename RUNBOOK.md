@@ -46,7 +46,7 @@ reference: [docs/docker/README.md](docs/docker/README.md).
 
 ```bash
 conda env create -f environment.yml     # from the repo root
-conda activate digital-twin
+conda activate digital-twin-db
 ```
 
 `environment.yml` pulls `pylometree` from the University of Freiburg GitLab, which needs
@@ -62,16 +62,45 @@ keys resolve:
 
 ```mermaid
 flowchart LR
-    T["1 · import_trees.py<br/>tree measurements"] --> S["2 · ingest_sensor_data.py<br/>sensors, then readings"] --> L["3 · link_sensors_to_trees.py<br/>match serial prefix to sensor_ref"]
+    V["0 · baseline seed<br/>scenario + measured variant"] --> T["1 · import_trees.py<br/>tree measurements"] --> S["2 · ingest_sensor_data.py<br/>sensors, then readings"] --> L["3 · link_sensors_to_trees.py<br/>match serial prefix to sensor_ref"]
 ```
 
 ### Trees
 
+Every tree belongs to one forest state (variant), so the variant exists before its trees. The
+baseline seeds create each site's `natural_growth` scenario with its measured `baseline_2025`:
+
 ```bash
-python scripts/import/import_trees.py data/imports/ecosense_trees_import.csv    # 1,495 trees
-python scripts/import/import_trees.py data/imports/mathisle_trees_import.csv    # 730 trees
-python scripts/import/import_trees.py <csv> --dry-run                           # validate only
+docker exec -i dftdb-db psql -U supabase_admin -d postgres < scripts/seed/ecosense_baseline_variant.sql
+docker exec -i dftdb-db psql -U supabase_admin -d postgres < scripts/seed/mathisle_baseline_variant.sql
+python scripts/import/import_trees.py data/imports/ecosense_trees_import.csv --variant baseline_2025   # 1,495 trees
+python scripts/import/import_trees.py data/imports/mathisle_trees_import.csv --variant baseline_2025   # 730 trees
+python scripts/import/import_trees.py <csv> --variant baseline_2025 --dry-run                         # validate only
+
+# a site that already has trees: every row is matched against them (XRFF-728)
+python scripts/import/import_trees.py <csv> --variant <name> --campaign <campaign_name> --dry-run   # shows the matching
 ```
+
+The tree's scenario and variant type follow from the variant. A missing coordinate, or a plot
+number that does not exist at the row's site, stops the import.
+
+**Matching.** Where the site already has trees, each row becomes an observation of its campaign
+(column `CampaignID`, or `--campaign` for rows without one; required there) and
+`trees.record_observation_matches()` decides it
+([docs/variant-scenario-model.md](docs/variant-scenario-model.md#observations-and-re-identification)):
+
+| Decision | What the import does |
+|---|---|
+| matched | the tree row keeps the existing `tree_entity_id`; if that tree is already in the target variant, the row is skipped, so importing the same file twice adds nothing |
+| new | a tree row with a fresh `tree_entity_id` |
+| ambiguous | held back; review with `GET /rest/v1/current_entity_matches?decision=eq.ambiguous`. `--ambiguous-as-new` imports them as new trees and records that decision |
+
+The dry run prints these counts and rolls everything back. The first import at a site with no
+trees has nothing to match against and needs no campaign; that is the rebuild order above.
+Trees on the same spot as another (multi-stem clumps) are told apart by `TreeNumber` and
+`SpeciesID`, so keep both in the CSV. Re-importing the ECOSENSE inventory CSV into `baseline_2025`
+matches all 1,495 rows to their own tree and adds nothing; without tree numbers and species,
+44 of them (38 share exact coordinates with another tree) would be held back.
 
 Preparing your own CSV — column mapping, coordinate transform, unit conversion, species
 lookup, with worked Python and R examples:
@@ -112,7 +141,7 @@ Lookups live as CSVs in `data/lookups/` and refresh without a rebuild:
 
 ```bash
 python scripts/admin/refresh_lookups.py            # all tables
-python scripts/admin/refresh_lookups.py species    # one table
+python scripts/admin/refresh_lookups.py taxa       # one table
 python scripts/admin/refresh_lookups.py --list
 ```
 
@@ -126,8 +155,9 @@ Table reference: [data/README.md](data/README.md). All scripts:
 
 Scenarios are location-scoped and created per site by the seed scripts, not loaded from a
 global CSV. Copy the pattern in `scripts/seed/ecosense_baseline_variant.sql`: it creates the
-scenario and assigns baseline trees to `baseline_2025`. Growth variants on top are written by
-`silva-connector`, chained via `parent_variant_id`.
+scenario and its `baseline_2025` variant, which `import_trees.py --variant baseline_2025` then
+fills. Growth variants on top are written by `silva-connector`, chained via
+`parent_variant_id`. Deleting a variant deletes its trees.
 
 `variant_types` (original, simulated_growth, repeat_measurement, …) load from
 `data/lookups/variant_types.csv` on init.
@@ -165,12 +195,12 @@ docker exec -it dftdb-db psql -U supabase_admin    # DDL, seeds, dumps (owns the
 ```sql
 \dn                          -- list schemas
 \dt trees.*                  -- list tables in a schema
-SELECT * FROM shared.species LIMIT 5;
+SELECT * FROM shared.taxa LIMIT 5;
 ```
 
 For a file: `MSYS_NO_PATHCONV=1 docker exec -i dftdb-db psql -U supabase_admin -d postgres < file.sql`.
 
-Host-side Python scripts connect through `scripts/utils/db.py` in the `digital-twin` conda
+Host-side Python scripts connect through `scripts/utils/db.py` in the `digital-twin-db` conda
 environment.
 
 ### Unreal
@@ -192,11 +222,10 @@ integration are in the knowledge hub, `05-PRESENTATION-TIER/data-fetcher-guide`.
 Jobs are queued through a Postgres RPC on `/rest/v1/`, not an Edge Function. See
 [docs/requesting-a-job.md](docs/requesting-a-job.md).
 
-**This repo ships no custom Edge Functions and is not expected to.** The Deno runtime has no
-conda, no R, no Blender and no PDAL, so it cannot execute the work this project runs; and Kong
-routes `/functions/v1/` with only the `cors` plugin while `/rest/v1/` gets `key-auth` and
-`acl`, so every function would hand-roll authentication that PostgREST provides for free.
-`docker/volumes/functions/` holds only the platform's own `main/` router and `hello/` example.
+**This repo ships no Edge Functions and the stack no longer runs the Edge Runtime** (removed
+2026-11-09, XRFF-661, together with the unused Realtime service). The Deno runtime has no
+conda, no R, no Blender and no PDAL, so it could not execute the work this project runs, and
+PostgREST already provides the authentication a function would have to hand-roll.
 
 ---
 
@@ -204,8 +233,8 @@ routes `/functions/v1/` with only the `cors` plugin while `/rest/v1/` gets `key-
 
 ### Applying a schema change
 
-1. Add the migration under `supabase/migrations/` and mirror it into the next numbered file
-   under `docker/volumes/db/init/` (workflow: [AGENTS.md](AGENTS.md#schema-migrations)).
+1. Add the migration under `supabase/migrations/` (workflow: [AGENTS.md](AGENTS.md#schema-migrations)).
+   It is the one chain: the image builds a fresh database from it, so there is nothing to mirror.
 2. Apply it to the running dev database as `supabase_admin`:
 
    ```bash
@@ -220,7 +249,7 @@ routes `/functions/v1/` with only the `cors` plugin while `/rest/v1/` gets `key-
    python scripts/utils/generate_schema_docs.py --check   # exit 1 if either is stale
    ```
 
-**The `db` image bakes `docker/volumes/db/init/`.** A bare `up -d` reuses the old baked SQL;
+**The `db` image bakes `supabase/migrations/`.** A bare `up -d` reuses the old baked SQL;
 after any schema change, rebuild the image before the next fresh init:
 
 ```bash
@@ -230,7 +259,6 @@ cd docker && docker compose build db && docker compose up -d db
 ### Full rebuild
 
 `docker compose down -v` **deletes all data** (both named volumes). Back up first (§7).
-`scripts/admin/reset_database.py` is not this procedure: it skips the image rebuild.
 
 ```bash
 # 1. wipe volumes, rebuild the baked image, boot (init scripts run on first boot)
@@ -240,23 +268,44 @@ docker compose build db
 docker compose up -d
 cd ..
 
-# 2. trees
-python scripts/import/import_trees.py data/imports/ecosense_trees_import.csv
-python scripts/import/import_trees.py data/imports/mathisle_trees_import.csv
-
-# 3. seeds, all as supabase_admin (it owns the custom schemas)
+# 2. seeds and trees, all SQL as supabase_admin (it owns the custom schemas);
+#    the baseline variants first: every tree belongs to one
 docker exec -i dftdb-db psql -U supabase_admin -d postgres < scripts/seed/ecosense_baseline_variant.sql
 docker exec -i dftdb-db psql -U supabase_admin -d postgres < scripts/seed/mathisle_baseline_variant.sql
+python scripts/import/import_trees.py data/imports/ecosense_trees_import.csv --variant baseline_2025
+python scripts/import/import_trees.py data/imports/mathisle_trees_import.csv --variant baseline_2025
+
+# 3. further seeds
 # required after every ecosense import: import_trees.py writes stem_number = 1 only
 docker exec -i dftdb-db psql -U supabase_admin -d postgres < scripts/seed/ecosense_zwisel_stem.sql
 # 396 ecosense TLS canopy heights -> yield-table heights; before the derived-value fills
 docker exec -i dftdb-db psql -U supabase_admin -d postgres < scripts/seed/ecosense_canopy_height_fix.sql
+# fully mapped sites: one census plot per site, existing plots under it (stand summaries need it)
+docker exec -i dftdb-db psql -U supabase_admin -d postgres < scripts/seed/census_site_plots.sql
+# campaigns of both sites, ECOSENSE inventory extent as its census plot, first observations;
+# after census_site_plots.sql, which would put the convex hull back
+docker exec -i dftdb-db psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -1 < scripts/seed/ecosense_mathisle_campaigns.sql
+# ECOSENSE leaves-on TLS stems as observations matched to the inventory (needs lidar-to-unreal's
+# data/output/ecosense_tls_reference/reference_trees.csv; dry run without --apply)
+python scripts/import/import_tls_observations.py --apply
 # optional: species-default roots and crown foliage profiles
 docker exec -i dftdb-db psql -U supabase_admin -d postgres < scripts/seed/root_and_foliage_defaults.sql
+# Integrate+ marteloscopes from GBIF (Klosterwald, Rosskopf, Mooswald): trees with their
+# tree-related microhabitats (XRFF-692); same shape, needs the microhabitat lookups loaded
+python scripts/import/import_marteloscopes.py fetch
+python scripts/import/import_marteloscopes.py sql
+docker exec -i dftdb-db psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < data/tmp/marteloscopes_import.sql
+# predicted microhabitats for the baseline trees (XRFF-693), after the marteloscopes, which
+# recalibrate the model; `validate` prints predicted vs measured per marteloscope
+python scripts/import/predict_microhabitats.py fetch
+python scripts/import/predict_microhabitats.py apply --location ecosense mathisle
 
-# 4. derived values, in this order (each takes --dry-run)
+# 4. derived values, in this order (each takes --dry-run). Heights are fitted per species to
+#    the measured trees; a changed height clears crown, volume, age and biomass for the rest.
 python scripts/import/fill_missing_heights.py
-python scripts/import/fill_missing_ages.py
+(cd ../silva-connector && docker compose -f docker/docker-compose.yml run --rm silvar \
+   Rscript /work/scripts/fill_allometry.R)          # crown + volume; needs PGPASSWORD
+python scripts/import/fill_missing_ages.py      # projected trees only; age from height is suspended
 python scripts/import/fill_missing_biomass.py
 
 # 5. sensors and readings: run aquarius-connector and open-data-connector (see their READMEs),
@@ -347,6 +396,27 @@ The database password and API keys live in `docker/.env` here, but **three other
 hold copies**. Rotate the database first, then every consumer, then verify; there is no CI
 and no secret store, so nothing else will tell you a consumer broke.
 
+Dev and the server have **separate** secrets since 2026-11-09 (XRFF-661): until then the
+server's `docker/.env` was a copy of dev's, so every dev checkout held keys that worked against
+dt.unr. Never copy a `.env` between hosts; generate each host's secrets on that host.
+
+**The database password** (`POSTGRES_PASSWORD`) is set once, at init, on seven roles:
+`authenticator`, `pgbouncer`, `postgres`, `supabase_admin`, `supabase_auth_admin`,
+`supabase_functions_admin`, `supabase_storage_admin`. `dashboard_reader` has its own. To change it
+on a running cluster (done on dt.unr 2026-11-09, XRFF-662):
+
+1. Back up `docker/.env` and silva-connector's `docker/.env`.
+2. `ALTER ROLE … WITH PASSWORD` for all seven in one transaction. Run it as `supabase_admin` over
+   `psql -h 127.0.0.1` inside `dftdb-db`: loopback inside the container is `trust`. For the same
+   reason, a password test must connect to the container's network address, not 127.0.0.1.
+3. Delete the pooler's tenant: `DELETE FROM _supavisor.tenants WHERE external_id = '<POOLER_TENANT_ID>'`
+   in the `_supabase` database. The tenant stores `pgbouncer`'s password, and `pooler.exs` only
+   creates a missing tenant, so without this the pooler keeps the old password and every pooled
+   connection fails, the dashboard's among them. The pooler recreates the tenant when it starts.
+4. Write the new value into `docker/.env` (`POSTGRES_PASSWORD`) and silva-connector's
+   `docker/.env` (`PGPASSWORD`), then `docker compose up -d --force-recreate` and
+   `docker restart dtdash-nginx`. The job runner and the backup read `docker/.env` themselves.
+
 | # | Destination | Keys | Notes |
 |---|---|---|---|
 | 1 | `digital-twin-db/docker/.env` | `POSTGRES_PASSWORD`, `ANON_KEY`, `SERVICE_ROLE_KEY`, `JWT_SECRET` | Source of truth. Changing `JWT_SECRET` invalidates both API keys — regenerate them with `python scripts/utils/generate_jwt.py` |
@@ -416,7 +486,7 @@ Secrets — change before any use:
 | `JWT_SECRET` | `openssl rand -base64 32` | JWT signing secret |
 | `ANON_KEY`, `SERVICE_ROLE_KEY` | `python scripts/utils/generate_jwt.py` | Supabase role JWTs |
 | `DASHBOARD_PASSWORD` | `openssl rand -base64 32` | Studio login (via Kong) |
-| `SECRET_KEY_BASE` | `openssl rand -base64 48` | Realtime / Supavisor session key (≥ 64 chars) |
+| `SECRET_KEY_BASE` | `openssl rand -base64 48` | Supavisor session key (≥ 64 chars) |
 | `VAULT_ENC_KEY` | `openssl rand -hex 16` | Supavisor vault key (32 hex) |
 | `PG_META_CRYPTO_KEY` | `openssl rand -base64 32` | pg-meta |
 | `LOGFLARE_PUBLIC_ACCESS_TOKEN`, `LOGFLARE_PRIVATE_ACCESS_TOKEN` | two different random strings ≥ 20 chars | Logflare |
@@ -439,18 +509,50 @@ Configuration (defaults from `.env.example`):
 
 Provider credentials (Aquarius, …) live in the connector repos, never here.
 
+### The dashboard's database role
+
+The dashboards read as `dashboard_reader` (migration `20261102180000`): a member of `anon`, so
+row-level security applies and they see public datasets only. The migration creates it without
+a login. Give it one on each host, put the same password into
+`digital-twin-dashboard/docker/.env` (`DB_USER=dashboard_reader`, `DB_PASSWORD=...`), and
+recreate the Shiny container:
+
+```bash
+PW=$(openssl rand -base64 32 | tr -d '/+=')
+docker exec -i dftdb-db psql -U supabase_admin -d postgres -q \
+    -c "ALTER ROLE dashboard_reader WITH LOGIN PASSWORD '$PW'"
+```
+
+Through the pooler the user is `dashboard_reader.<POOLER_TENANT_ID>`. A new table the dashboard
+must read needs `GRANT SELECT ... TO anon`, which `dashboard_reader` inherits.
+
+### The planning app's database role
+
+The forest management planning app (a partner Shiny app) connects as `planning_app` (migration
+`20261202100000`). Per session it switches to `anon` or, after the user's Supabase login, to
+`authenticated` with the user's JWT claims, so row-level security applies as through the REST
+API. It holds no rights of its own and cannot become `service_role`. Never give the app
+`postgres` (bypasses row-level security) or the `SERVICE_ROLE_KEY`; its accounts are made through
+the portal like any other. Give it a login on each host, as for `dashboard_reader`, and put the
+password into the app's environment (`FOREST_TWIN_DB_USER=planning_app`):
+
+```bash
+PW=$(openssl rand -base64 32 | tr -d '/+=')
+docker exec -i dftdb-db psql -U supabase_admin -d postgres -q \
+    -c "ALTER ROLE planning_app WITH LOGIN PASSWORD '$PW'"
+```
+
 ### Service start order (from `docker-compose.yml`)
 
 ```
-vector → db → analytics → { studio, kong, auth, rest, realtime, meta, functions, supavisor }
+vector → db → analytics → { studio, kong, auth, rest, meta, supavisor }
 imgproxy ─┐
 rest ─────┴→ storage (also needs db)
 mail (no dependencies)
 ```
 
 If studio or kong will not start, check `analytics` first. Compose service names differ from
-container names in two places: `functions` is `dftdb-edge-functions`, `supavisor` is
-`dftdb-pooler`.
+container names in one place: `supavisor` is `dftdb-pooler`.
 
 ### Ports (dev)
 
@@ -463,7 +565,7 @@ container names in two places: `functions` is `dftdb-edge-functions`, `supavisor
 | Mail (inbucket, dev only — forwards nothing) | 2500 / 9000 / 1100 | 2500 / 9000 / 1100 |
 | Analytics (Logflare) | 4000 | 4000 |
 
-Realtime is not used. Its Kong route (`/realtime/v1/`) points at
-`realtime-dev.supabase-realtime`, which does not resolve on dev.
-
-On the server Kong is on **8001** and Postgres on **5433**; the public surface is 443 only.
+Kong and the pooler listen on the loopback addresses only (127.0.0.1 and ::1), on dev and on the
+server: the server's nginx reaches Kong over the Docker network, the dashboard reaches the pooler
+the same way, and anyone else would bypass nginx's network header. On the server Kong is on
+**8001** and Postgres on **5433**; the public surface is 443 only.

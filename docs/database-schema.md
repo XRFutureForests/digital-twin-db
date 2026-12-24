@@ -1,7 +1,7 @@
 # Database Schema: Forest Digital Twin Database
 
 **Document Version:** 2.0
-**Date:** 2026-10-30
+**Date:** 2026-12-02
 **Status:** Active
 
 
@@ -43,20 +43,23 @@ Every table's columns, types, nullability, defaults, foreign keys (with `ON DELE
 
 ### 1.3 Schema Organization
 
-**Seven domain schemas** holding **72 tables**, plus `public` (PostgREST-facing views):
+**Ten domain schemas** holding **100 tables** (2026-12-23), plus `public` (PostgREST-facing views):
 
 | Schema | Tables | Purpose | Main tables |
 |--------|-------:|---------|-------------|
-| `shared` | 31 | Reference and cross-domain data | locations, plots, scenarios, management_regimes, climate_pathways, variants, variant_types, species, campaigns, processes, processing_jobs, attribute_provenance, audit_log, account_events, management_events, disturbance_events |
-| `trees` | 29 | Tree measurements per forest state, simulator output, tree structure | trees, stems, phenology_observations, simulation_runs, growth_simulations, qsms, qsm_cylinders, tree_graph_edges, roots, crown_foliage_profiles, morphology lookups |
+| `shared` | 39 | Reference and cross-domain data | locations, plots, sampling_designs, strata, scenarios, management_regimes, climate_pathways, variants, variant_types, taxa, campaigns, teams, processes, processing_jobs, attribute_provenance, audit_log, account_events, management_events, disturbance_events |
+| `trees` | 35 | Tree measurements per forest state, changes between inventories, re-identification, simulator output, tree structure | trees, stems, tree_changes, observations, entity_matches, phenology_observations, simulation_runs, growth_simulations, qsms, qsm_cylinders, tree_graph_edges, roots, crown_foliage_profiles, microhabitats, morphology lookups |
+| `management` | 8 | Forest management planning (§3.18) | areas, plans, features, feature_types, tree_marks, thinning_parameters, plan_locks, planning_locations |
+| `field` | 1 | Field surveys merged against tree changes (§3.17) | tree_surveys |
 | `sensor` | 5 | Environmental sensor hardware and time-series | sensor_types, sensors, sensor_readings, sensor_tree_links, units |
 | `environments` | 1 | Climate and soil per location, scenario and period | environments |
 | `point_clouds` | 3 | LiDAR scan data and processing lineage | point_clouds, scanner_types, scanners |
-| `imagery` | 1 | Aerial and ground-based images | images |
-| `forest_floor` | 2 | Plot/site-level surveys, not tied to a single tree | deadwood, ground_vegetation |
+| `imagery` | 4 | Images and the drone orthophoto catalog | images, orthophotos, ortho_analyses, deadwood_polygons |
+| `forest_floor` | 3 | Plot/site-level surveys, not tied to a single tree | deadwood, ground_vegetation, regeneration |
+| `biodiversity` | 1 | Species lists per site | site_checklists |
 | `public` | — | PostgREST API views over the schemas above | Views only — no data |
 
-Eight further views live inside the domain schemas (e.g. `shared.recent_changes`, `trees.trees_with_metrics`); they are listed in the dictionary.
+21 further views live inside the domain schemas (e.g. `trees.v_trees_current`, `trees.v_tree_change_conflicts`, `management.v_thinning_open`); they are listed in the dictionary.
 
 ### 1.4 Normalization
 
@@ -66,7 +69,7 @@ Third Normal Form (3NF) throughout. JSONB is used selectively for semi-structure
 
 ## 2. Core Entity Relationship Diagram
 
-The core of the model: site → scenario → forest state (variant) → trees, with the sensor, environment, simulation and QSM branches. Every edge is a real foreign key, labelled with the FK column. `||` on the parent side means the FK is NOT NULL; `o|` means it is nullable (the child may exist without that parent). Entity names are `schema_table`. The complete ERD (all 72 tables) is [database-erd.dbml](database-erd.dbml).
+The core of the model: site → scenario → forest state (variant) → trees, with the sensor, environment, simulation and QSM branches. Every edge is a real foreign key, labelled with the FK column. `||` on the parent side means the FK is NOT NULL; `o|` means it is nullable (the child may exist without that parent). Entity names are `schema_table`. The complete ERD (all tables) is [database-erd.dbml](database-erd.dbml).
 
 ```mermaid
 erDiagram
@@ -90,7 +93,7 @@ erDiagram
     shared_variant_types ||--o{ trees_trees : "variant_type_id"
     shared_scenarios o|--o{ trees_trees : "scenario_id"
     shared_plots o|--o{ trees_trees : "plot_id"
-    shared_species o|--o{ trees_trees : "species_id"
+    shared_taxa o|--o{ trees_trees : "taxon_id"
     trees_trees o|--o{ trees_trees : "parent_tree_id"
     trees_trees ||--o{ trees_stems : "tree_id"
     trees_trees ||--o{ trees_qsms : "tree_id"
@@ -109,7 +112,7 @@ erDiagram
     trees_trees o|--o{ trees_growth_simulations : "base_tree_id"
     shared_scenarios o|--o{ trees_growth_simulations : "scenario_id"
     shared_plots o|--o{ trees_growth_simulations : "plot_id"
-    shared_species o|--o{ trees_growth_simulations : "species_id"
+    shared_taxa o|--o{ trees_growth_simulations : "taxon_id"
 
     shared_scenarios {
         int scenario_id PK
@@ -136,7 +139,7 @@ erDiagram
         uuid tree_entity_id
         int variant_id FK
         int location_id FK
-        int species_id FK
+        int taxon_id FK
         numeric height_m
         geometry position
     }
@@ -180,14 +183,18 @@ A **variant** (`shared.variants`) is one complete forest state within a scenario
 
 **`shared.variant_types`** values: `original`, `processed`, `manual`, `simulated_growth`, `user_input`, `sensor_derived`, `model_output`, `repeat_measurement`.
 
-### 3.3 `shared.species`
+### 3.3 `shared.taxa`
+
+Renamed from `shared.species` on 2026-11-17 (XRFF-690): a row may be a species, genus, family or
+morphospecies. Foreign keys are `taxon_id`; the public API views still expose it as `species_id`.
 
 | Column | Note |
 |--------|------|
-| `leaf_type` | `needleleaf` / `broadleaf`, independent of `is_deciduous` (larch: deciduous and needleleaf). Set by migration `20261008120000`, not by the CSV |
+| `leaf_type` | `needleleaf` / `broadleaf`, independent of `is_deciduous` (larch: deciduous and needleleaf). Trees only; loaded from the CSV |
 | `gbif_key`, `gbif_accepted_name` | GBIF taxon validation (`scripts/admin/`) |
+| `taxon_rank`, `kingdom`, `phylum`, `class_name`, `order_name`, `family`, `genus` | GBIF backbone |
 
-**Lookup data source:** `data/lookups/species.csv`
+**Lookup data source:** `data/lookups/taxa.csv`
 
 ### 3.4 `shared.campaigns`
 
@@ -200,10 +207,10 @@ Each row is one physical-tree record within one forest state (variant).
 | Column | Note |
 |--------|------|
 | `tree_entity_id` | Stable identity of the physical tree across all rows, variants and scenarios. Defaults to `gen_random_uuid()`; the column is nullable |
-| `variant_id` | Forest state this row belongs to (§3.2) |
-| `scenario_id` | Convenience FK, resynced from the variant |
+| `variant_id` | Forest state this row belongs to (§3.2). Required |
+| `location_id`, `scenario_id`, `variant_type_id` | Copies of the variant's, kept for filtering without a join. A composite foreign key (`trees_variant_fkey`) holds them equal to the variant's and follows a change to it; a writer may leave them out and `trees.fill_from_variant()` fills them |
 | `data_source_type_id` | How the record as a whole was produced → `trees.data_source_types`: `field`, `lidar`, `photogrammetry`, `estimated`, `simulated` |
-| `height_source` | How `height_m` was arrived at; NULL means unrecorded. Deliberately unconstrained (§7.2); values in use are listed in the column comment (`measured`, `allometric_pylometree`, `simulated_silva`) |
+| `height_source` | How `height_m` was arrived at; NULL means unrecorded. Deliberately unconstrained (§7.2); values in use are listed in the column comment (`measured`, `measured_tls`, `allometric_fitted_species`, `allometric_fitted_leaf_type`, `allometric_yield_table`, `simulated_silva`) |
 | `live_crown_ratio` | Generated: `(height_m - crown_base_height_m) / height_m` |
 | `sensor_ref` | Source-agnostic reference to the sensor cluster on this tree; matches the prefix of `sensor.sensors.serial_number` so all of a tree's sensors resolve from it (for current Ecosense data e.g. `Beech_Mixed_8`). NULL if not instrumented. See §3.10 |
 | `tree_number` | Local tree number within location/plot (field inventory numbering) |
@@ -299,11 +306,11 @@ Source-agnostic: Aquarius is one of several possible providers.
 | `sampling_interval_seconds` | Cadence of the **stored** readings: 900 for the 15-min network, 3600 for the weather station and for fast series thinned to hourly on ingest. Set by the connector from the observed points; `sensor.check_sensor_health` divides by it |
 | `unit` | Natural-key FK → `sensor.units.unit_name` (as is `sensor_types.typical_unit`); `sensor.units` is the unit vocabulary with a display form per unit |
 
-**Metadata enrichment.** `sensor_model` defaults to a generic `Ecosense Node` from the API sync. The [aquarius-connector](https://gitlab.uni-freiburg.de/xr-future-forests-lab/aquarius-connector) repo's `enrich_metadata.py` matches an Aquarius *Insitu DataUpload* `.xlsx` export by `external_id` and backfills the real instrument model (e.g. `SMT100`, `Implexx Sap Flow Sensor`, `FloraPulse_Tensiometer`) into `sensor_model`, plus `DataOwner` / `TypeOfMeasurement` / `GapTolerance` into `external_metadata`, via the `bulk_upsert_sensors` RPC (EXECUTE for `service_role` only). Re-run it **after** every Aquarius sync — the sync upsert resets these fields.
+**Metadata enrichment.** `sensor_model` defaults to a generic `Ecosense Node` from the API sync. The [aquarius-connector](https://gitlab.uni-freiburg.de/xr-future-forests-lab/aquarius-connector) repo's `enrich_metadata.py` matches an Aquarius *Insitu DataUpload* `.xlsx` export by `external_id` and backfills the real instrument model (e.g. `SMT100`, `Implexx Sap Flow Sensor`, `FloraPulse_Tensiometer`) into `sensor_model`, plus `DataOwner` / `TypeOfMeasurement` / `GapTolerance` into `external_metadata`, via the `bulk_upsert_sensors` RPC (EXECUTE for `service_role` only). Run it after an Aquarius sync that adds sensors — since aquarius-connector cae7227 the sync keeps the stored model and metadata of existing sensors and writes the placeholder only for new ones.
 
 ### 3.10 `sensor.sensor_readings`
 
-High-volume time series. The unique index on `(sensor_id, timestamp)` serves every per-sensor query (read backwards for `ORDER BY timestamp DESC`) and makes `bulk_insert_readings` (EXECUTE for `service_role` only) idempotent. Series sampling faster than every 15 minutes are stored at one reading per hour — the raw point nearest each hour boundary, timestamp as measured, not a mean — by the ingesting connector and, for rows loaded before 2026-09-16, by init file `44-thin-fast-series-to-hourly.sql`; the rule is spelled out there and in `aquarius_connector.sync.nearest_hour_samples`, and the two must agree. `scenario_id` is NULL for real readings.
+High-volume time series. The unique index on `(sensor_id, timestamp)` serves every per-sensor query (read backwards for `ORDER BY timestamp DESC`) and makes `bulk_insert_readings` (EXECUTE for `service_role` only) idempotent. Series sampling faster than every 15 minutes are stored at one reading per hour — the raw point nearest each hour boundary, timestamp as measured, not a mean — by the ingesting connector and, for rows loaded before 2026-09-16, by migration `20260916110000_thin_fast_series_to_hourly.sql` (now in `supabase/migrations/archive/`); the rule is spelled out there and in `aquarius_connector.sync.nearest_hour_samples`, and the two must agree. `scenario_id` is NULL for real readings.
 
 **Indexes:** UNIQUE `(sensor_id, timestamp)`, `(timestamp DESC)`, `(quality)`, `(scenario_id)`. The former `(sensor_id, timestamp DESC)` and `(sensor_id)` indexes duplicated the unique key and were dropped 2026-09-16.
 
@@ -369,6 +376,16 @@ Where each value in a `shared.locations` column came from — one row per `(loca
 
 **Reading it:** `public.attribute_provenance` (`security_invoker='on'`) resolves the process name, version and citation. `GET /rest/v1/attribute_provenance`.
 
+### 3.17 `trees.tree_changes` and `field.tree_surveys`
+
+A measured `trees.trees` row is never edited after the fact. A change between two inventories is one `trees.tree_changes` row per tree and attribute: `kind` `harvest` (only `tree_status_id`) or `correction` (`species_id`, `dbh_cm`, `height_m`, `tree_status_id`, `quality_rvr`, `position`), with the `old_value` its author saw and the `base_tree_id` it was made on; `trees.record_corrections()` refuses it when the tree changed since (SQLSTATE 40001). `state` is `active`, `confirmed`, `superseded`, `replaced`, `rejected` or `conflict`. `trees.v_trees_current` lays the changes in force over the newest measured row per `tree_entity_id` (`is_harvested`, `has_open_conflict`, `changed_attributes`); `trees.v_trees_latest` is its non-harvested part. Both skip the variant types `simulated_growth`, `model_output`, `user_input` and `post_harvest`. A new measured row settles open corrections per measured attribute (trigger `trees.reconcile_changes_on_measurement`).
+
+`field.tree_surveys` takes QField surveys insert-only, each with the `base_*` values seen in the field, and merges them three-way against the current state (`mode` `measurement` or `correction`; `state` `accepted`, `conflict` or `error`). Conflicts are listed in `trees.v_tree_change_conflicts` and resolved by curators (`trees.resolve_change_conflict()`). Surveys follow the dataset access levels like the trees.
+
+### 3.18 `management.*` — forest management planning
+
+A management area (`areas`, per location) holds several alternative `plans`; a plan belongs to exactly one area, is made on a `base_variant_id` and bundles its drawn `features` (skid roads and other polygons, typed by `feature_types` from `data/lookups/feature_types.csv`), its `tree_marks` (role `crop_tree`, `removal` or `habitat_tree`, by `tree_entity_id`; applying a plan never harvests a crop or habitat tree) and its `thinning_parameters`. Planning never changes `trees.trees`. `plans.state` is `open` or `applied`, set only by `management.apply_plan()` (column grants), which records one `harvest` change and one `shared.management_events_trees` row per removed tree and writes the post-harvest variant (`plans.post_harvest_variant_id`, variant type `post_harvest`, child of the base variant): copies of the base variant's trees and stems without every harvested tree, `parent_tree_id` pointing at the base row, so QSMs, crowns and microhabitats are read from there. Open plans are drafts, readable by contributors only, until `plans.is_published` is set. `plan_locks` (`plan_lock_acquire` / `_heartbeat` / `_release`) keep two editors off one plan. Row changes are audited through `shared.audit_log_management` (§3.13). Published as `public.management_*`.
+
 ---
 
 ## 4. Database Constraints
@@ -381,9 +398,9 @@ Every constraint is listed per table in [database-dictionary.md](database-dictio
 |------------|--------|-------------|-----------|
 | `shared.plots` | `location_id` | `shared.locations` | CASCADE |
 | `shared.scenarios` | `location_id` | `shared.locations` | CASCADE |
-| `shared.variants` | `scenario_id` | `shared.scenarios` | CASCADE |
+| `shared.variants` | `scenario_id`, `location_id` | `shared.scenarios` | CASCADE (and ON UPDATE CASCADE) |
 | `trees.trees` | `location_id` | `shared.locations` | CASCADE |
-| `trees.trees` | `variant_id` | `shared.variants` | SET NULL |
+| `trees.trees` | `variant_id`, `scenario_id`, `location_id`, `variant_type_id` | `shared.variants` | CASCADE (and ON UPDATE CASCADE) |
 | `trees.trees` | `parent_tree_id` | `trees.trees` | SET NULL |
 | `trees.trees` | `point_cloud_id` | `point_clouds.point_clouds` | SET NULL |
 | `trees.trees` | `data_source_type_id` | `trees.data_source_types` | SET NULL |
@@ -449,22 +466,25 @@ The WGS84 working geometry columns have GIST indexes. Not indexed: the original-
 
 ### 6.1 Migration Tool
 
-Schema history lives in `supabase/migrations/` (Supabase CLI) — the source of truth for schema evolution. `docker/volumes/db/init/` holds what the Docker image bakes for fresh deployments; its files are applied in numeric order by the PostgreSQL Docker initialization process on first container startup.
+`supabase/migrations/` is the one schema chain (Supabase CLI naming). The `db` image copies it into its init directory and runs the files in name order on the first start of an empty cluster, after the platform's own migrations.
 
-### 6.2 Init Files
+### 6.2 Files in the chain
 
 | File(s) | Description |
 |---------|-------------|
-| `10-baseline-schema.sql` | Consolidated schema snapshot (2026-07-17): all custom schemas, tables, views, functions, RLS policies and role-tier grants. Replaces the former `10-29` and `32-37` init files |
-| `11-` … `70-` | Additive mirrors of the migrations in `supabase/migrations/`, in order (e.g. `70-close-anon-writes-and-fix-audit.sql` = `20261030120000_close_anon_writes_and_fix_audit.sql`) |
-| `30-load-lookup-tables.sql` | Seeds lookup tables from `data/lookups/*.csv` (data, not schema) |
-| `31-refresh-lookup-functions.sql` | Functions to refresh lookup data |
+| `10000000000001_extensions.sql` | PostGIS and the grants on `extensions`; sorts before the platform migrations |
+| `20261109120000_baseline_snapshot.sql` | Snapshot (2026-11-09, XRFF-661) of every custom schema, table, view, function, RLS policy, grant and the `dashboard_reader` role |
+| `20261109120001_reference_data.sql` | The reference rows a fresh init held on that day (lookups, workflow menu, regimes, pathways, units, census plots) |
+| later timestamped files | Every change since |
+| `archive/` | The history before the snapshot (the 2026-07-17 baseline and its 77 successors); not part of the image |
+
+After the chain, `docker/volumes/db/refresh-lookups.sql` reloads the lookup tables from `data/lookups/*.csv`.
 
 ### 6.3 Migration Strategy
 
-The init files run automatically when the Docker container initializes for the first time. To reset and rebuild the database, follow [RUNBOOK.md §6](../RUNBOOK.md#6-schema-changes-reset-and-rebuild) (`scripts/admin/reset_database.py` skips the image rebuild).
+The chain runs automatically when the Docker container initializes for the first time. To reset and rebuild the database, follow [RUNBOOK.md §6](../RUNBOOK.md#6-schema-changes-reset-and-rebuild).
 
-For a new schema change: add a timestamped file under `supabase/migrations/` (`npx supabase migration new <description>`), mirror it into the next numbered init file (additive only, never restructuring the baseline), then regenerate [database-dictionary.md](database-dictionary.md) and [database-erd.dbml](database-erd.dbml) with `scripts/utils/generate_schema_docs.py`. See `AGENTS.md` §"Schema Migrations" for the full workflow, including when and how to re-snapshot the baseline.
+For a new schema change: add a timestamped file under `supabase/migrations/` (`npx supabase migration new <description>`), then regenerate [database-dictionary.md](database-dictionary.md) and [database-erd.dbml](database-erd.dbml) with `scripts/utils/generate_schema_docs.py`. See `AGENTS.md` §"Schema Migrations" for the full workflow, including when and how to re-snapshot.
 
 
 ---
@@ -585,7 +605,7 @@ python scripts/utils/check_naming.py
 - [ ] Schema and table counts in §1.3 match the dictionary
 - [ ] Core ER diagram (§2) edges match the FKs in the dictionary
 - [ ] Foreign key table (§4.1) matches actual `ON DELETE` behaviour
-- [ ] Init file range in §6.2 matches `docker/volumes/db/init/`
+- [ ] The file list in §6.2 matches `supabase/migrations/`
 - [ ] Check constraints table (§4.2) matches the constraints listed in the dictionary
 
 ---

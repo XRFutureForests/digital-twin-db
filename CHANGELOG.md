@@ -6,6 +6,422 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-24
+
+**Upgrading from 2.0.3.** Breaking: `shared.species` is now `shared.taxa` (`species_id` -> `taxon_id` in the
+base tables; the public API views keep their names), `trees.variant_id` is required, functions in the base
+schemas are closed to API callers, the Edge Runtime and Realtime services are gone, and a migration deletes
+the five PathFinder test sites with their data. A running database takes the migrations described under
+"Applying a migration" in `docs/deployment-guide.md`, after a backup; update the conda environment.
+
+**Allometry from pylometree 0.5.0**
+
+Changed:
+- `environment.yml` pins `pylometree` to `v0.5.0`. Recreate or update the conda environment.
+- `fill_missing_biomass.py` reads each equation's fitted diameter range from `pylometree` instead of keeping
+  its own copy. The ranges and results are unchanged.
+
+**Growth session contract, version 1 (XRFF-805)**
+
+Added:
+- `contracts/growth_session/`: JSON Schema, examples and rules for growing a stand step by step in a VR session
+  through a model's own service. Column and status names are the ones of `ue_trees` and `trees.tree_status`; a unit
+  test checks them. The database itself is unchanged.
+
+**Age from height suspended**
+
+Changed:
+- `scripts/import/fill_missing_ages.py` no longer estimates a baseline age from height: the
+  parameters it took from `pylometree` 0.4.0 were not the ones of the paper it cited. It still
+  gives projected trees their baseline age plus the elapsed years. Stored ages from the old
+  parameters are unchanged until they are recomputed.
+
+**PathFinder sites removed**
+
+Removed:
+- The five PathFinder superplots (`tratice`, `krucmanove`, `goettingen2`, `valsain`,
+  `vallombrosa_douglas`; added 2026-11-03, XRFF-641) were test sites. Migration
+  `20261216100000_remove_pathfinder_sites` deletes their locations with everything that hangs
+  off them, their campaigns, the `pathfinder_superplot` sampling design and the Lawson cypress
+  taxon no other site uses. `scripts/import/import_pathfinder.py` and its lookup rows are gone.
+
+**SILVA mortality on by default** (XRFF-800)
+
+Changed:
+- The `silva` workflow's `mortality` parameter defaults to true, so the job page pre-checks it.
+  silva-connector refuses a run without `--mortality` or `--allow-no-mortality` since 2026-12-15,
+  after crowding mortality was found silently off for the 2020 growth-region codes.
+
+**Planning app stands**
+
+Added:
+- `management.planning_locations` names the stands the planning app offers (seeded with
+  `ecosense` and `mathisle`); the app filters its stand list on it. Curators add or remove
+  rows, everyone can read them.
+
+**Tree matching on import** (XRFF-728)
+
+Added:
+- `trees.match_observations()` decides which existing tree entity an imported observation is
+  (`matched`, `new`, `ambiguous`): mutual nearest tree within 1.0 m in the location's projected
+  CRS, DBH ratio 0.7–1.4 (height ratio 0.8–1.25 without a DBH), no competitor within 0.5 m,
+  median offset between the datasets removed first. `trees.record_observation_matches()` stores
+  the outcome in `trees.entity_matches` and gives new observations a fresh `tree_entity_id`.
+  Process "Tree matching on import" v1.
+- Tie-break for trees on the same spot: among equally close compatible trees, the single one
+  agreeing on tree number, then species, is matched (from both sides; never a veto, never two
+  matches on one tree). `import_trees.py` passes the tree number along. The ECOSENSE inventory
+  now re-matches 1,495 of 1,495 rows to their own tree (1,451 without the tie-break).
+
+Changed:
+- `scripts/import/import_trees.py` matches every row against the trees already at its site:
+  rows become observations of their campaign (`CampaignID` or the new `--campaign`, required
+  where the site has trees), matched rows keep the existing `tree_entity_id`, rows already in the
+  target variant are skipped (a repeated import adds nothing), ambiguous rows are held back
+  unless `--ambiguous-as-new`. `--dry-run` now runs the matching and rolls back.
+- `scripts/import/import_tls_observations.py` leaves the decisions to
+  `record_observation_matches()` instead of copying lidar-to-unreal's outcome; on the ECOSENSE
+  TLS scan the result is the same 1,057 matches plus one whose field DBH has since been corrected.
+
+**Forest management planning** (from the planning app's `forest_management` branch)
+
+Added:
+- New schema `management`: management areas per site; per area several alternative plans
+  (`management.plans`), each made on a base variant; drawn features (skid roads, damage polygons,
+  crop-tree buffers, type list in `data/lookups/feature_types.csv`); crop-tree and removal marks
+  (`management.tree_marks`, by `tree_entity_id`); thinning parameters; check-out locks
+  (`plan_lock_acquire` / `_heartbeat` / `_release`). Published as `public.management_*`.
+- A plan is `open` or `applied` (`plans.state`). `management.apply_plan()` records the harvest of
+  a plan (removals, skid roads, windthrow and biotic areas; crop trees are never taken) as
+  `shared.management_events_trees` rows and `harvest` tree changes, then writes the
+  post-harvest variant (`plans.post_harvest_variant_id`, variant type `post_harvest`): the base
+  variant's trees and stems without every harvested tree, the start state of a per-plan
+  SILVA run. Only `apply_plan` sets the state.
+- Open plans are drafts, readable by contributors only, until `plans.is_published` is set;
+  applied plans are readable by everyone. Contributors create; the creator or a curator changes
+  and deletes. Marks and harvest links are hidden with their tree under dataset access levels.
+- Changes to the `management` tables go to `shared.audit_log` with the client's
+  `app.change_reason`, linked through `shared.audit_log_management`;
+  `shared.user_display_name()` turns a `created_by` id into a name.
+- `trees.tree_changes` records harvests and corrections made between two inventories, each
+  against the `base_tree_id` it was made on; measured rows stay untouched.
+  `trees.v_trees_current` lays the changes in force over the newest measurement
+  (`is_harvested`, `has_open_conflict`, `changed_attributes`); `trees.v_trees_latest` is its
+  non-harvested part. `trees.record_corrections()` refuses a correction when the tree changed
+  since it was read (SQLSTATE 40001). A new measured row supersedes corrections per measured
+  attribute; a harvested tree found again becomes a conflict, listed in
+  `trees.v_tree_change_conflicts` and resolved by curators (`trees.resolve_change_conflict()`).
+- New schema `field`: `field.tree_surveys` takes QField surveys insert-only and merges each
+  three-way against the current state (`mode` `measurement` or `correction`; `state`
+  `accepted`, `conflict` or `error`). Surveys follow the dataset access levels.
+- `imagery.orthophotos` (drone flights served by TiTiler), `imagery.ortho_analyses` and
+  `imagery.deadwood_polygons`; `trees.trees.quality_rvr` (inherited by a new version of a tree)
+  and `crown_poly`; views for the planning app (`trees.v_trees_full`, `v_trees_geojson`,
+  `shared.v_locations_overview`, `public.orthophotos`, ...).
+- Database role `planning_app` for the planning app: it may only switch to `anon` or
+  `authenticated` (with the user's JWT claims), never to `service_role`, and holds no rights of
+  its own. Created without a login; each host sets a password (RUNBOOK).
+
+Changed:
+- Thinning parameters and marks written by the planning app before its switch to English keys
+  are rewritten in place (migration `20261207100000`): `mean_per_z` → `mean_per_crop`,
+  `max_per_z` → `max_per_crop`, `ansatz_mode` → `approach_mode`, `ignore_area_forks` →
+  `ignore_area_plans`, the Df-24 group names in `params` and `tree_marks.df24_group`, and the
+  values of `marketing` and `storm_risk`. Idempotent; databases without such rows are unchanged.
+- `shared.refresh_all_lookups()` also refreshes `management.feature_types`; the CSV is baked into
+  the db image, so rebuild the image before applying the migrations to a running database.
+
+Fixed:
+- Signed-in users could not create, change or delete marks, features, thinning parameters or
+  plan locks ("permission denied for function can_edit_plan"), and the review list
+  `trees.v_tree_change_conflicts` could not be read ("permission denied for function
+  survey_attr"): both functions are called as the client role and lacked `EXECUTE` (migration
+  `20261207110000`).
+
+**Conda env named after the repo**
+
+Changed:
+- `environment.yml` creates the env `digital-twin-db` (was `digital-twin`) and resolves from
+  conda-forge only (`nodefaults`). Rename an existing env with
+  `conda rename -n digital-twin digital-twin-db`. `r-dotenv` leaves the env: conda-forge does
+  not carry it and no R code here loads it.
+
+**Soil map units per site** (XRFF-695)
+
+Added:
+- Migration `20261117180000_soil_map_units`: `shared.soil_map_units` (one row per source and
+  unit: legend, sheet, field and available water capacity, sorption capacity as ranges, humus
+  form, soil reaction under forest, rooting depth), `shared.locations.soil_map_unit_id`, the
+  service-role RPC `public.set_soil_map_unit` (raises on an unknown key) and the view
+  `public.location_soil`. Filled from LGRB BK50 by open-data-connector's `open-data soil-unit`:
+  ECOSENSE unit b132, Mathisle unit a23.
+
+**Biodiversity schema: site checklists** (XRFF-696)
+
+Added:
+- Migration `20261117170000_biodiversity_site_checklists`: schema `biodiversity` with
+  `site_checklists` (taxa recorded around a location per source and radius: GBIF key and
+  taxonomy, record count, first and last year, licences, the query and process behind it), the
+  service-role write RPC `public.replace_site_checklist` and the view `public.site_checklists`.
+  Filled by open-data-connector's `open-data checklist`.
+
+**`shared.species` becomes `shared.taxa`** (XRFF-690)
+
+Changed:
+- Migration `20261117160000_species_to_taxa`: `shared.species` → `shared.taxa`, and
+  `species_id` → `taxon_id` in the table and the foreign keys of `trees.trees`,
+  `trees.observations`, `trees.growth_simulations`, `forest_floor.deadwood` and
+  `forest_floor.regeneration` (constraints, indexes, sequence and policies renamed with them).
+  New columns `taxon_rank`, `kingdom`, `phylum`, `class_name`, `order_name`, `family`, `genus`
+  from the GBIF backbone. `forest_floor.ground_vegetation` gains `taxon_id`, resolved from
+  `species_name` on insert. The public API views keep their column names (`species_id`,
+  `species_name`), so API clients and Unreal see no change.
+- `data/lookups/species.csv` → `taxa.csv`, with `LeafType` (so new taxa get one; it was only in
+  the snapshot) and the seven taxonomy columns; lookup key `species` → `taxa`.
+- Scripts, seeds, tests and docs follow; so do silva-connector and digital-twin-dashboard,
+  which read the base tables.
+
+Fixed:
+- Three wrong GBIF keys: *Betula pendula* (pointed to *Reynoutria*), *Fraxinus excelsior*
+  (*Reichardia*) and *Tilia cordata* (a genus of monkeys). Now 5331916, 3172358 and 3152047.
+
+**Predicted microhabitats for the baseline trees** (XRFF-693)
+
+Added:
+- `scripts/import/predict_microhabitats.py`: one ridge logistic regression per microhabitat
+  type on genus × living status × DBH, fitted to the open data of Paillet et al. (2019, PLoS
+  ONE, CC BY 4.0), recalibrated per type to the rates measured on the three marteloscopes,
+  and drawn per tree with a fixed seed. Writes `trees.microhabitats` rows with provenance
+  `predicted`, the probability and the process `Tree Microhabitat Prediction` 1.0.
+  Beech, fir, spruce, oak and pine above 17.5 cm DBH only. ECOSENSE: 247, Mathisle: 63.
+
+**Tree-related microhabitats, and three marteloscopes with them** (XRFF-692)
+
+Added:
+- Migration `20261117150000_tree_microhabitats`: `trees.microhabitat_types` (the 52 types of
+  the WSL field guide, Bütler et al. 2024, after Larrieu et al. 2018: form, group, minimum size,
+  frequency in natural and managed forest, replacement rate), `trees.microhabitat_source_codes`
+  (the Integrate+ 2016 codes of Kraus et al., each mapped to a type as same, approximate or
+  none) and `trees.microhabitats` (one row per tree and microhabitat, with a required
+  provenance: measured, reference or predicted). Public view `public.tree_microhabitats`.
+- `data/lookups/microhabitat_types.csv`, `microhabitat_source_codes.csv`; eight species in
+  `species.csv` (sessile and red oak, hornbeam, black alder, hazel, European white elm,
+  black cherry, princess tree).
+- `scripts/import/import_marteloscopes.py`: the Integrate+ marteloscopes Klosterwald,
+  Rosskopf and Mooswald from GBIF (doi 10.15468/ocof3v, CC BY 4.0) as locations with 1,336
+  trees and 851 microhabitats. Tree positions are local metres placed on the plot centroid,
+  which GBIF gives to ±500 m.
+
+**Only curators may change a campaign's owner team** (XRFF-670)
+
+Security:
+- Migration `20261111110000_campaign_owner_change_curator_only`: a BEFORE UPDATE trigger on
+  `shared.campaigns` refuses a change of `owner_team_id` by an API account that is not a
+  curator. Before, a contributor could claim an unowned campaign for their team, or set their
+  team's campaign back to no owner, which opened it to every contributor. Seed scripts,
+  connectors and the service role are unaffected.
+- `scripts/seed/xrfflab_team.sql`: the team `XRFFLab` owns every campaign that has no owner,
+  so only its members and curators write into the lab's datasets during the test phase.
+
+**Security, integrity and lean-up from the 2026-11-09 audit** (XRFF-661)
+
+Security:
+- Functions in the base schemas are closed to anonymous and signed-in callers. Before, anyone
+  could reload the lookup tables, write or read the audit log through
+  `POST /rest/v1/rpc/<name>` with a `Content-Profile: shared` header, past row-level security.
+  Only the row-level security helpers stay callable. New functions start closed to PUBLIC.
+- The JWT signing secret is no longer a database setting. Every database role, the dashboards'
+  read-only one included, could read it and sign a `service_role` token. `jwt.sql` is gone.
+- `shared.audit_log`: curators read all of it; other accounts see only their own changes.
+- Stems, sensor readings, roots, crown profiles, phenology, QSMs, cylinders and graph edges can
+  be added only where the parent tree's, sensor's or QSM's campaign is writable for the caller.
+- Kong and the pooler listen on the loopback addresses only (127.0.0.1 and ::1).
+- dt.unr has its own JWT secret and API keys (rotated 2026-11-09). Deployed with the rest of
+  this entry; `dt.unr` matches dev in a schema-only dump.
+- The `db` service stops with a 120 s grace period: the default 10 s killed Postgres mid-
+  checkpoint on the server's NFS disk and cost minutes of WAL replay on the next start.
+- Migration `20261109130000`: `trees.fill_from_variant()` closed to PUBLIC on every database.
+
+Integrity:
+- `trees.variant_id` is required. A composite foreign key holds a tree's `location_id`,
+  `scenario_id` and `variant_type_id` equal to its variant's, and the same holds between
+  variants and scenarios. A trigger fills them from `variant_id` when a writer leaves them out.
+  Deleting a variant deletes its trees instead of orphaning them.
+- The audit log records who made a change: the account, otherwise the API or database role.
+- `trees.assign_height_class()` recomputes the class whenever there is a height. 229 trees on
+  dev had a class from before their height was refitted.
+- `shared.revert_field_change()` is removed: it logged a revert without changing the value.
+
+FAIR:
+- `ue_trees` gains `campaign_id`, `licence`, `citation` and `doi`. A projected tree takes them
+  from the latest measurement of the same physical tree.
+
+Scripts:
+- `import_trees.py` takes `--variant` (required), refuses missing coordinates and a plot number
+  that does not exist at the row's site, and counts existing trees per variant. The baseline
+  seeds now run before the import.
+- `ingest_sensor_data.py` refuses non-finite values and timestamps without a UTC offset, per
+  row.
+- `import_tls_observations.py` refuses to re-run over decisions made by people.
+- `link_sensors_to_trees.py` and `refresh_lookups.py` exit 1 when a record failed.
+- Fixes:
+  - `emit_ro_crate.py` crashed on every run;
+  - `import_qsm.py` read a blank `is_virtual` cell as true;
+  - `fill_missing_ages.py` looked its process up by the wrong key;
+  - `census_site_plots.sql` overwrote the surveyed ECOSENSE area;
+  - the job page lost its session after an hour.
+- Server scripts:
+  - `backup-db.sh` writes dumps readable by its owner only;
+  - `setup_data_dirs.py` gives `backups/` to the account the backup runs as;
+  - `create-user.sh` keeps the service key and new password off the command line;
+  - `generate_jwt.py` no longer prints the secret.
+
+Lean:
+- One schema chain. `supabase/migrations/` holds a 2026-11-09 snapshot (schema, reference data)
+  and every later migration, and the image builds from it. The 77 mirrored init files are gone,
+  and the history before the snapshot is in `supabase/migrations/archive/`. A fresh init from
+  the new chain matches one from the old chain in schema, roles and reference rows.
+- The unused Edge Runtime and Realtime services are removed.
+- Three duplicate indexes on `trees.trees` are removed.
+- Not done: links from the lookup codes to a published vocabulary need a choice of vocabulary
+  first.
+
+
+**ECOSENSE and Mathislewald campaigns, first re-identification data** (XRFF-478, XRFF-465)
+
+- `scripts/seed/ecosense_mathisle_campaigns.sql`: campaigns `ecosense_inventory_2024`,
+  `ecosense_tls_2024_leaf_on`, `ecosense_tls_2024_leaf_off` and `mathisle_inventory_2025`, filled
+  from the inventory readme and ODK export on the projects share and from the TLS reference
+  (inventory licences `all rights reserved` until the owners choose one); the measured baseline
+  trees carry their inventory campaign; ECOSENSE's census plot and location boundary become the
+  inventory extent (2.911 ha instead of the 2.891 ha convex hull; stems per hectare 515 → 511);
+  one observation and a first decision `new` per baseline tree.
+- `scripts/import/import_tls_observations.py`: the leaves-on TLS stems as observations, 1,057
+  matched to inventory trees and 106 ambiguous.
+- Migration `20261104140000_entity_match_method_first_campaign` (init `86-`): `first_campaign`
+  in the `entity_matches.method` register.
+- ECOSENSE baseline `measurement_date`: each tree's ODK field day (2024-10-14 to 2024-11-26)
+  instead of 2025-09-11, the date of the source file; 9 trees without an ODK match keep it.
+
+**Tree re-identification across campaigns** (XRFF-465)
+
+- Migration `20261104130000_tree_reidentification` (init `85-`). `trees.trees` gains the unique
+  key `(variant_id, tree_entity_id)`: a physical tree appears at most once per forest state.
+- New `trees.observations`: one tree as one campaign detected or measured it. A field tree points
+  at its tree row; a detection from a point cloud carries position, DBH, height, planimetric
+  position uncertainty in metres, `point_cloud_id` and `instance_id` (unique per cloud).
+- New `trees.entity_matches`: which physical tree (`tree_entity_id`) an observation belongs to,
+  with `decision` (`matched`, `new`, `ambiguous`), `method`, `score`, the campaign matched
+  against, who decided and when. A revision supersedes the previous decision, which is kept;
+  per observation exactly one decision is current.
+- Views `public.observations`, `public.entity_matches` (contributors write) and
+  `public.current_entity_matches`. Both tables follow the dataset access levels; a match is
+  hidden with its observation.
+
+**Five Pathfinder superplots as new locations** (XRFF-641)
+
+- `scripts/import/import_pathfinder.py`: `fetch` reads the field-data GeoPackages of the
+  Pathfinder superplots (doi 10.5281/zenodo.20623034, CC BY 4.0) out of the Zenodo country ZIPs
+  by HTTP range requests, never the point clouds; `sql` writes one idempotent SQL file keyed on
+  natural keys, so the same file loads any instance. Locations `tratice`, `krucmanove`,
+  `goettingen2`, `valsain`, `vallombrosa_douglas` (also in `data/lookups/locations.csv`), each
+  with a census sampling design on its 0.25 ha plot, a `natural_growth` scenario with a
+  `baseline_<year>` variant, 496 trees, 343 deadwood pieces and 14 regeneration tallies.
+- Migration `20261103120000_species_lawson_cypress_holly_wych_elm` (init `82-`): three species
+  of those plots, also in `data/lookups/species.csv`.
+- Migration `20261103130000_regeneration_survey_area` (init `83-`): regeneration tallies carry
+  their survey area (`survey_area_m2`) instead of sitting on subplots. A subplot with its own
+  area counted as a second census unit without trees and lowered stems per hectare.
+- `scripts/seed/census_site_plots.sql` leaves locations alone that carry their own sampling
+  design, so it no longer replaces a measured plot by the convex hull of its stems.
+
+**Outside inventories: source ids, protocol codes, regeneration, richer deadwood** (XRFF-639, XRFF-640)
+
+- Migration `20261103100000_outside_inventory_tree_source` (init `80-`). Trees gain
+  `source_tree_id` (the producer's own id; unique per campaign and variant, requires a campaign)
+  and `source_attributes` (a JSON object of protocol codes without a column, keyed by the
+  source's column names). Both are in `public.trees`. `campaign_type` accepts `laser_scan` for
+  ground-based TLS and MLS.
+- Migration `20261103110000_forest_floor_regeneration_and_deadwood` (init `81-`). New table
+  `forest_floor.regeneration` (live and dead counts per species and size class `seedling` /
+  `sapling` on a plot or subplot), with views `regeneration` and `regeneration_per_ha` (counts
+  per hectare through the plot's survey area). Deadwood gains `campaign_id`, `geom` (the piece as
+  any geometry, e.g. a line), `diameter_top_cm`, `void_diameter_cm`, `source_deadwood_id` and
+  `source_attributes`; ground vegetation gains `campaign_id`. All three follow the dataset
+  access levels: before, a deadwood row was hidden only through its tree.
+
+**Dataset ownership, licence and access levels** (XRFF-625)
+
+- Migration `20261102180000_dataset_access_levels` (init `79-`). Campaigns gain `owner_team_id`,
+  `licence` (required), `access_level` (`public`, `campus`, `registered`, `team`; default
+  `public`), `embargo_until`, `citation` and `doi`. Restrictive row-level policies hide the rows
+  of a campaign the caller may not read and the rows hanging off them. `campus` means the
+  university network (header `X-DT-Network`, set by the server's nginx) or any signed-in
+  account. Curators and the owning team see everything. Rows without a campaign stay public, so
+  existing data is unchanged.
+- Teams: `shared.teams`, `shared.team_members`, view `teams`, RPCs `add_team_member`,
+  `remove_team_member`, `list_team_members`; `my_access` shows what the database knows about the
+  caller. Contributors may only write into campaigns without an owner team or of their own teams.
+- `ue_trees`, `growth_simulations` and `simulation_runs` now run with the caller's rights;
+  `trees.growth_simulations` and `sensor.sensor_tree_links` have row-level security.
+- New role `dashboard_reader` (member of `anon`) for the dashboards, which read as `postgres`
+  until now and bypassed row-level security. Each host sets its password (RUNBOOK §9).
+
+**Faster summaries; which SILVA run holds the chain**
+
+- Migration `20261102150000_set_based_summaries_and_chain_run` (init `76-`): `plot_summaries`
+  and `tree_expansion_factors` resolve each plot once (new view `shared.plot_inclusion`) and
+  share one formula (`shared.ef_value`) with `shared.expansion_factor_ha`. Same results; an
+  unfiltered `plot_summaries` takes 0.1 s instead of 16 s on dev. On dt.unr it still ran past
+  the 3 s anonymous limit; migration `20261102160000_stand_summaries_compute_once` (init `77-`)
+  makes `shared.ef_value` inlinable (no `SET` clause) and computes each tree's factor once:
+  1.5 s unfiltered and 9 ms per variant on dt.unr, so the portal can list and download it.
+  Migration `20261102170000_stand_summaries_one_pass` (init `78-`): `stand_summaries` gets the
+  all-species and per-species rows from one pass (`shared.estimate_stand_domains`) instead of
+  two calls per forest state; `estimate_stand` is unchanged for callers.
+- `public.simulation_runs` gains `holds_variant_chain`. `is_promoted` is never cleared when a
+  later run takes the chain over (`--replace`), so a scenario can have several promoted runs;
+  the newest holds the chain. No data changes.
+
+**Stand summaries with sampling error** (XRFF-627)
+
+- Migration `20261102140000_stand_summaries` (init `75-`) computes stand-level results in the
+  database. `public.plot_summaries`: per sample unit, variant and species, living stems, basal
+  area, volume, biomass and carbon per hectare (a value is NULL when a counted tree lacks it).
+  `shared.estimate_stand(design, variant, by_species, confidence)`, also
+  `/rest/v1/rpc/estimate_stand`: the design-based estimate for census, simple random,
+  systematic (as simple random) and stratified designs, with standard error, relative
+  standard error %, margin of error, sampling error % and confidence interval at 90, 95 or
+  99 % (Student t), number of units, area and total. Values agree with R `survey`.
+  `public.stand_summaries` and `public.ue_stand_summary`: every variant for each design of its
+  site at 95 %. Two-phase designs are not estimated yet.
+
+**Sampling designs and expansion factors** (XRFF-626)
+
+- Migration `20261102130000_sampling_designs` (init `74-`) lets the database hold sampled
+  inventories, not only full censuses. New tables `shared.sampling_designs` (strategy,
+  protocol and version, DBH measuring height, minimum DBH, reporting area),
+  `shared.inclusion_rules` (per DBH range a fixed radius or an angle-count basal-area factor;
+  several rules make nested circles) and `shared.strata` (with area). `shared.plots` gains
+  `sampling_design_id`, `stratum_id`, `parent_plot_id` (cluster → plot → subplot),
+  `sampling_weight` (default 1) and `area_source`; `trees.stems` gains
+  `dbh_measuring_height_m`.
+- `shared.expansion_factor_ha(plot_id, dbh_cm)` returns the trees per hectare one tree
+  stands for: 10000/(π r²) for a fixed radius, BAF/basal area for angle count, 10000/area
+  otherwise; NULL when unknown. A plot without a design or area takes them from its nearest
+  enclosing plot. New views `sampling_designs`, `inclusion_rules`, `strata` (contributors
+  write) and `tree_expansion_factors`; `plots` and `stems` gain the new columns at the end.
+  Additive: no existing column changes.
+- Seed `scripts/seed/census_site_plots.sql` gives each fully mapped site a census plot
+  `<location>_site` (area = convex hull of the measured baseline, as silva-connector uses)
+  and hangs the existing plots under it: Ecosense 2.891 ha, Mathisle 1.173 ha. Baseline
+  stems per hectare from it match silva-connector's stand values (515 + 6 trees without a
+  plot = 517; 622).
+- `docs/deployment-guide.md` has a section **Applying a migration** for dt.unr: how to tell
+  which migrations the server has (compare a schema dump with dev; the server keeps no record),
+  then pull, back up, apply each migration in one transaction, change the environment, verify,
+  and what to do when a step fails.
+
 ## [2.0.3] - 2026-11-02
 
 **The schema `pointclouds` is now `point_clouds`**

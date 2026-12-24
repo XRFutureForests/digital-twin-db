@@ -1,7 +1,7 @@
-name: digital-twin
+name: digital-twin-db
 channels:
   - conda-forge
-  - defaults
+  - nodefaults
 dependencies:
   # Python dependencies
   - python=3.12
@@ -12,6 +12,7 @@ dependencies:
   - jupyter=1.0.0
   - notebook>=7.1.0
   - pytest>=8.0.0
+  - jsonschema>=4.18 # contracts/ tests
   - pip
   # R dependencies
   - r-base=4.3
@@ -20,7 +21,6 @@ dependencies:
   - r-readr
   - r-dplyr
   - r-jsonlite
-  - r-dotenv
   - r-r6
   - r-devtools
   - r-httr
@@ -35,5 +35,5 @@ dependencies:
       - pygbif>=0.6.0 # GBIF API for species name validation
       - networkx>=3.2 # Parse BioDiv-3DTrees GraphML tree graphs (XRFF-266)
       # Requires University of Freiburg GitLab access — pylometree is not yet public.
-      - pylometree @ git+https://gitlab.uni-freiburg.de/xr-future-forests-lab/pylometree.git
+      - pylometree @ git+https://gitlab.uni-freiburg.de/xr-future-forests-lab/pylometree.git@v0.5.0
       - openyieldtables # For real-world yield data calibration

@@ -91,6 +91,11 @@ variant chain UE reads, but any number of trajectories can sit side by side
 under their own `simulation_run_id`. `--no-promote` writes the first two targets and leaves
 the chain alone.
 
+`is_promoted` records that a run wrote the chain when it ran; it is never cleared. A later
+promoted run of the same location and scenario (`--replace`) takes the chain over, so a
+scenario can have several promoted runs. `public.simulation_runs.holds_variant_chain` marks
+the one that holds it now: the newest promoted run (migration `20261102150000`).
+
 ### Reading a run back
 
 Every run records the parameters that produced it (XRFF-374) — without that,
@@ -158,7 +163,7 @@ silvaR works in ForestElementsR's `tum_wwk_short`, which has nine classes:
 | 4 | *Larix decidua* | 9 | *Alnus glutinosa* |
 | 5 | *Fagus sylvatica* | | |
 
-The mapping is from `shared.species.scientific_name`, in
+The mapping is from `shared.taxa.scientific_name`, in
 `silva-connector/R/species.R`. It is deliberately **not** the legacy SILVA 4.5
 coding (`4 = Douglasie, 5 = Laerche, 11 = Buche`) that the old `silva_input`
 view emitted: the two collide on 4, 5 and 6, so mixing them silently turns
@@ -188,8 +193,9 @@ unused, each verified against the running database before removal:
 - its `ba` column emitted legacy SILVA 4.5 species codes, which collide with
   `tum_wwk_short` on 4, 5 and 6;
 - its data-source filter (`field | lidar | photogrammetry`) returned 1,198 of
-  the 2,225 measured trees and *zero* mathisle trees, all of which are typed
-  `estimated`;
+  the 2,225 measured trees and *zero* mathisle trees, all of which were then typed
+  `estimated` (the old height fill relabelled them; they are `field` again since
+  2026-11-04);
 - it offered no way to select a base variant, so it could only ever describe the
   measured baseline.
 

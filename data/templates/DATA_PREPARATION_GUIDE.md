@@ -7,7 +7,7 @@ This guide explains how to prepare tree and sensor inventory data for import int
 The import workflow has two steps:
 
 1. **Prepare your CSV** (manual) → Match the template format
-2. **Run the import notebook** → Validates and inserts data
+2. **Run the import script** → Validates and inserts data
 
 This separation ensures:
 
@@ -26,7 +26,7 @@ This separation ensures:
 
 ### Trees Import Template
 
-Your prepared CSV must have these 23 columns. The import creates one record in `trees.Trees` and one stem (StemNumber=1) in `trees.Stems` for single-stem trees.
+Your prepared CSV must have these 24 columns. The import creates one record in `trees.Trees` and one stem (StemNumber=1) in `trees.Stems` for single-stem trees.
 
 **Required fields:**
 
@@ -40,9 +40,10 @@ Your prepared CSV must have these 23 columns. The import creates one record in `
 
 | Column | Type | Description |
 |--------|------|-------------|
-| `PlotID` | Integer | Foreign key to `shared.Plots` (sub-plot within location) |
+| `LocationName` | String | Site name in `shared.locations` (e.g. `mathisle`); takes precedence over `LocationID` |
+| `PlotID` | Integer | Plot number within the location (`shared.plots.plot_number`) |
 | `TreeNumber` | Integer | Local tree identifier within the plot/location (e.g., tree 62 in plot 4) |
-| `SpeciesID` | Integer | Foreign key to `shared.Species` (NULL = unknown) |
+| `SpeciesID` | Integer | Foreign key to `shared.taxa` (`taxon_id`) (NULL = unknown) |
 | `DBH_cm` | Decimal | Diameter at breast height in centimeters |
 | `Height_m` | Decimal | Tree height in meters |
 | `MeasurementDate` | Date | Date of field measurement (YYYY-MM-DD) |
@@ -52,7 +53,7 @@ Your prepared CSV must have these 23 columns. The import creates one record in `
 | Column | Type | Description |
 |--------|------|-------------|
 | `CampaignID` | Integer | Foreign key to `shared.Campaigns` (data collection campaign) |
-| `VariantTypeID` | Integer | Foreign key to `shared.VariantTypes` (1=original, 2=processed, 3=manual, 8=repeat_measurement) |
+| `VariantTypeID` | Integer | Optional. The type follows from the variant named with `import_trees.py --variant`; a value given here must match it (1=original, 2=processed, 3=manual, 8=repeat_measurement) |
 | `DataSourceType` | String | How data was collected: `lidar`, `field`, `photogrammetry`, `estimated`, `simulated` |
 | `SourceCRS` | Integer | EPSG code of original coordinate system before WGS84 transformation (e.g., `32632` for UTM 32N). For data provenance tracking |
 | `TreeStatusID` | Integer | Foreign key to `trees.TreeStatus` (1=healthy, 2=stressed, 3=declining, 4=dead, 5=harvested, 6=missing) |
@@ -69,10 +70,10 @@ Your prepared CSV must have these 23 columns. The import creates one record in `
 **Example:**
 
 ```csv
-LocationID,PlotID,TreeNumber,CampaignID,SpeciesID,VariantTypeID,DataSourceType,Latitude,Longitude,SourceCRS,DBH_cm,Height_m,TreeStatusID,CrownWidth_m,CrownBaseHeight_m,Age_years,HealthScore,TaperTypeID,StraightnessTypeID,BranchingPatternID,BarkCharacteristicID,FieldNotes,MeasurementDate
-4,19,42,,1,1,field,47.88512,8.08834,,45.2,28.5,1,12.3,8.0,85,0.95,3,1,1,2,"Healthy specimen",2025-03-05
-4,19,43,,6,1,field,47.88523,8.08856,32632,32.1,22.0,1,,,45,,,,,,Young tree,2025-03-05
-4,19,,,,,47.88534,8.08878,,28.0,18.5,,,,,,,,,,Species unknown,
+LocationName,LocationID,PlotID,TreeNumber,CampaignID,SpeciesID,VariantTypeID,DataSourceType,Latitude,Longitude,SourceCRS,DBH_cm,Height_m,TreeStatusID,CrownWidth_m,CrownBaseHeight_m,Age_years,HealthScore,TaperTypeID,StraightnessTypeID,BranchingPatternID,BarkCharacteristicID,FieldNotes,MeasurementDate
+mathisle,4,1,42,,1,1,field,47.88512,8.08834,,45.2,28.5,1,12.3,8.0,85,0.95,3,1,1,2,"Healthy specimen",2025-03-05
+mathisle,4,1,43,,6,1,field,47.88523,8.08856,32632,32.1,22.0,1,,,45,,,,,,Young tree,2025-03-05
+mathisle,4,1,,,,,47.88534,8.08878,,28.0,18.5,,,,,,,,,,Species unknown,
 ```
 
 ### Sensors Import Template
@@ -158,16 +159,16 @@ If your location doesn't exist, add it to the CSV:
 My Research Site,Description of site,8.123,48.456,500,15.0,SW,Alfisol,Cfb
 ```
 
-Then rebuild the database to load the new location:
+Then load it into the running database:
 
 ```bash
-cd docker && ./reset.sh
+python scripts/admin/refresh_lookups.py locations
 ```
 
-After rebuild, query for the LocationID:
+Then query for the LocationID:
 
 ```sql
-SELECT LocationID, LocationName FROM shared.Locations;
+SELECT location_id, location_name FROM shared.locations;
 ```
 
 ### Step 4: Look Up Species IDs
@@ -307,7 +308,7 @@ import pandas as pd
 
 # Define template column order
 TREE_TEMPLATE_COLUMNS = [
-    'LocationID', 'PlotID', 'TreeNumber', 'CampaignID', 'SpeciesID', 'VariantTypeID',
+    'LocationName', 'LocationID', 'PlotID', 'TreeNumber', 'CampaignID', 'SpeciesID', 'VariantTypeID',
     'DataSourceType', 'Latitude', 'Longitude', 'SourceCRS', 'DBH_cm',
     'Height_m', 'TreeStatusID', 'CrownWidth_m', 'CrownBaseHeight_m',
     'Age_years', 'HealthScore', 'TaperTypeID', 'StraightnessTypeID',
@@ -370,8 +371,9 @@ for _, row in df.iterrows():
     species_id = SPECIES_MAP.get(row.get('species', '').strip())
 
     result.append({
-        'LocationID': 4,  # Mathisle
-        'PlotID': 19,     # Mathisle plot
+        'LocationName': 'ecosense',
+        'LocationID': 4,  # must be filled; LocationName takes precedence
+        'PlotID': row.get('plot_id'),
         'TreeNumber': int(row.get('tree_id')) if pd.notna(row.get('tree_id')) else None,
         'CampaignID': None,
         'SpeciesID': species_id,
@@ -408,13 +410,14 @@ Once your CSV matches the template format, use the import scripts in `scripts/im
 
 ```bash
 # Activate environment
-conda activate digital-twin
+conda activate digital-twin-db
 
-# Import trees (replace with your prepared CSV path)
-python scripts/import/import_trees.py data/imports/my_trees_prepared.csv
+# Import trees into an existing forest state (replace with your prepared CSV path).
+# Every row needs coordinates, and a PlotID must exist at the row's location.
+python scripts/import/import_trees.py data/imports/my_trees_prepared.csv --variant baseline_2025
 
-# Import sensors
-python scripts/import/import_sensors.py data/imports/my_sensors_prepared.csv
+# Import sensors (reading timestamps need a UTC offset)
+python scripts/import/ingest_sensor_data.py sensors data/imports/my_sensors_prepared.csv
 ```
 
 See [scripts/README.md](../../scripts/README.md) for detailed import script documentation.
@@ -426,25 +429,25 @@ See [scripts/README.md](../../scripts/README.md) for detailed import script docu
 If your data contains species, locations, or sensor types not in the lookup tables:
 
 1. Edit the appropriate CSV in `data/lookups/`:
-   - `species.csv` - Tree species
+   - `taxa.csv` - Taxa (tree species and others)
    - `locations.csv` - Research locations
    - `sensor_types.csv` - Sensor types
    - `soil_types.csv` - USDA soil types
    - `climate_zones.csv` - Köppen climate zones
 
-2. Rebuild the database:
+2. Load the changes into the running database:
 
    ```bash
-   cd docker && ./reset.sh
+   python scripts/admin/refresh_lookups.py
    ```
 
 3. Query for new IDs:
 
    ```sql
-   SELECT SpeciesID, CommonName FROM shared.Species;
-   SELECT LocationID, LocationName FROM shared.Locations;
+   SELECT taxon_id, common_name FROM shared.taxa;
+   SELECT location_id, location_name FROM shared.locations;
 
-SELECT PlotID, PlotName, PlotNumber, LocationID FROM shared.Plots;
+SELECT plot_id, plot_name, plot_number, location_id FROM shared.plots;
 
    ```
 
@@ -457,7 +460,7 @@ See [data/lookups/README.md](../lookups/README.md) for detailed instructions.
 ### "Foreign key violation" errors
 
 - A foreign key ID (LocationID, SpeciesID, PlotID, CampaignID, TreeStatusID, etc.) doesn't exist in the database
-- Solution: Add the missing value to the appropriate lookup CSV and rebuild, or query the database for valid IDs
+- Solution: Add the missing value to the appropriate lookup CSV and refresh the lookups, or query the database for valid IDs
 
 ### Coordinates appear in wrong location
 

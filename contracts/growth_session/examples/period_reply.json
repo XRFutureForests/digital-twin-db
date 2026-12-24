@@ -1,0 +1,17 @@
+{
+  "session": "s1a2b3",
+  "period": 1,
+  "year": 2030,
+  "last": false,
+  "trees": [
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000001", "tree_status_name": "healthy", "dbh_cm": 33.5, "height_m": 25.2, "crown_width_m": 6.6, "crown_base_height_m": 10.2, "volume_m3": 1.07},
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000002", "tree_status_name": "healthy", "dbh_cm": 29.9, "height_m": 24.1, "crown_width_m": 5.9, "crown_base_height_m": 9.9, "volume_m3": 0.81},
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000004", "tree_status_name": "healthy", "dbh_cm": 42.6, "height_m": 26.3, "crown_width_m": 8.8, "crown_base_height_m": 10.4, "volume_m3": 1.78},
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000005", "tree_status_name": "healthy", "dbh_cm": 24.6, "height_m": 22.1, "crown_width_m": 5.2, "crown_base_height_m": 9.4, "volume_m3": 0.5},
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000006", "tree_status_name": "healthy", "dbh_cm": 37.1, "height_m": 26.0, "crown_width_m": 7.1, "crown_base_height_m": 10.7, "volume_m3": 1.36},
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000007", "tree_status_name": "healthy", "dbh_cm": 35.1, "height_m": 24.6, "crown_width_m": 7.3, "crown_base_height_m": 10.2, "volume_m3": 1.12},
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000009", "tree_status_name": "healthy", "dbh_cm": 28.4, "height_m": 23.6, "crown_width_m": 5.7, "crown_base_height_m": 9.8, "volume_m3": 0.72},
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000010", "tree_status_name": "healthy", "dbh_cm": 32.0, "height_m": 24.9, "crown_width_m": 6.3, "crown_base_height_m": 10.1, "volume_m3": 0.96},
+    {"tree_entity_id": "00000000-0000-4000-8000-000000000008", "tree_status_name": "dead", "dbh_cm": 18.1, "height_m": 18.3, "crown_width_m": 4.2, "crown_base_height_m": 8.1, "volume_m3": 0.22}
+  ]
+}

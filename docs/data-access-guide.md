@@ -46,16 +46,16 @@ The forms are generated from the API's own OpenAPI description, so every public 
 there. The database decides what your role may do; an update it refuses comes back as
 "nothing was saved", not as a fake success.
 
-Supabase Studio is **not** a write path for colleagues: it logs in with the shared
-`DASHBOARD_PASSWORD`, acts as `supabase_admin`, and is reachable only through an SSH
-tunnel on the server.
+Supabase Studio is **not** a write path for colleagues: it has no login of its own, acts
+as `supabase_admin`, and is reachable only through an SSH tunnel to the server's loopback
+port 54323 (the tunnel is the access control).
 
 ### Option B — Python import scripts (batch uploads)
 
 ```bash
-conda activate digital-twin
-python scripts/import/import_trees.py data/imports/your_trees.csv --dry-run  # validate first
-python scripts/import/import_trees.py data/imports/your_trees.csv             # then import
+conda activate digital-twin-db
+python scripts/import/import_trees.py data/imports/your_trees.csv --variant baseline_2025 --dry-run  # validate first
+python scripts/import/import_trees.py data/imports/your_trees.csv --variant baseline_2025            # then import
 ```
 
 These scripts run with operator credentials from `docker/.env`, not with a user account:
@@ -67,7 +67,7 @@ Available scripts:
 
 | Script | Purpose |
 |--------|---------|
-| `scripts/import/import_trees.py` | Bulk upsert tree inventory CSV |
+| `scripts/import/import_trees.py` | Insert a tree inventory CSV into one forest state (`--variant`, which must exist at each row's site) |
 | `scripts/import/ingest_sensor_data.py` | Sync sensors + readings from any provider (see [aquarius-connector](https://gitlab.uni-freiburg.de/xr-future-forests-lab/aquarius-connector) for Aquarius) |
 | `scripts/import/link_sensors_to_trees.py` | Link Ecosense sensors to their inventory trees through the field-surveyed Aquarius name map (`trees.sensor_ref`) |
 | [silva-connector](../../silva-connector) (separate repo, R) | Run SILVA and write `trees.simulation_runs` + `trees.growth_simulations` + the variant chain, over libpq |
@@ -89,7 +89,7 @@ curl -X POST "https://dt.unr.uni-freiburg.de/db/rest/v1/trees" \
   -H "apikey: <ANON_KEY>" \
   -H "Authorization: Bearer <ACCESS_TOKEN>" \
   -H "Content-Type: application/json" \
-  -d '{"location_id": 1, "species_id": 1, "variant_type_id": 1, "height_m": 20.0, ...}'
+  -d '{"variant_id": 1, "species_id": 1, "height_m": 20.0, "position": "SRID=4326;POINT(7.877 48.268)", ...}'
 ```
 
 The `access_token` is a short-lived JWT (1 hour, `JWT_EXPIRY`). Refresh it:
@@ -188,13 +188,12 @@ mints it at sign-in from `raw_app_meta_data`. Confirmed end to end: before the
 update the token carried no role and `request_job()` refused it; after it, the
 same account signed in and queued a job.
 
-**Studio on the server is not exposed.** `dftdb-studio` publishes 54323, and the
-campus client-subnet ACL blocks every inbound port but 22 and 443, so reach it
-through an SSH tunnel:
+**Studio on the server is not exposed.** `dftdb-studio` publishes 54323 on
+loopback only (it has no login of its own), so reach it through an SSH tunnel:
 
 ```bash
 ssh -L 54323:localhost:54323 dt.unr.uni-freiburg.de
-# then open http://localhost:54323 — DASHBOARD_USERNAME / DASHBOARD_PASSWORD from docker/.env
+# then open http://localhost:54323 — no login: the tunnel is the access control
 ```
 
 #### Why *Invite user* is not the route
@@ -255,18 +254,49 @@ FROM auth.users ORDER BY created_at;
 
 ---
 
+## Dataset access levels and teams
+
+What a caller may read also depends on the dataset (XRFF-625). A dataset is a campaign: give
+trees, sensors, point clouds or images a `campaign_id` and they follow the campaign's rules.
+
+| Campaign column | Meaning |
+|---|---|
+| `licence` | required; an SPDX id such as `CC-BY-4.0`, or "all rights reserved" |
+| `access_level` | `public` (everyone), `campus` (university network incl. VPN, or any signed-in account), `registered` (any signed-in account), `team` (members of `owner_team_id`) |
+| `owner_team_id` | the team that owns the data; required for `team` |
+| `embargo_until` | until this date only the team, curators and admins see it |
+| `citation`, `doi` | how to cite it |
+
+1. A curator creates the team (portal data page, table `teams`) and adds members with
+   `add_team_member`; a team curator can add plain members to their own team:
+   ```bash
+   curl -X POST "$API/rest/v1/rpc/add_team_member" -H "apikey: $ANON_KEY" \
+        -H "Authorization: Bearer $CURATOR_JWT" -H "Content-Type: application/json" \
+        -d '{"p_team_id": 1, "p_email": "colleague@uni-freiburg.de", "p_is_team_curator": false}'
+   ```
+2. A member creates the campaign with its licence, level and owner team, then loads the data
+   with that `campaign_id`.
+3. `POST /rest/v1/rpc/my_access` shows what the database knows about you: network (campus or
+   internet), signed in or not, role, teams.
+
+Data without a campaign stays public. The dashboards read as `dashboard_reader`, which sees what
+an anonymous caller from outside sees, so restricted datasets never appear there. The planning
+app connects as `planning_app` and switches per session to `anon` or, after the user's login,
+to `authenticated` with that user's claims, so each user sees and edits exactly what the API
+would allow them (RUNBOOK, "The planning app's database role").
+
 ## Permissions summary
 
 | Role | Who | What they can do |
 |------|-----|-----------------|
 | `anon` (**Consumer**) | Anyone with ANON_KEY | SELECT on all public views; `ue_sensor_state_at`, `ue_sensor_readings_latest` |
 | `authenticated`, no role claim (**read-only**) | A new account until a curator grants a role | SELECT; its own job history; no writes (since 2026-10-30 — before, it could write the metadata tables) |
-| `authenticated` + `role: contributor` (**Contributor**) | Field data collectors | Everything above, plus full CRUD on metadata tables (species, scenarios, plots, sensors, scanners, management/disturbance events, campaigns, processes, process parameters), INSERT/UPDATE on `locations` (no DELETE), INSERT on field-data tables and `sensor_readings`, `request_job()` |
-| `authenticated` + `role: curator` (**Curator**) | Team leads, trusted data managers | Everything above, plus UPDATE/DELETE on field-data tables, writes to `climate_pathways` / `management_regimes`, every job, and managing read-only/contributor accounts |
+| `authenticated` + `role: contributor` (**Contributor**) | Field data collectors | Everything above, plus full CRUD on metadata tables (species, scenarios, plots, sensors, scanners, management/disturbance events, campaigns, processes, process parameters), INSERT/UPDATE on `locations` (no DELETE), INSERT on field-data tables and `sensor_readings`, field surveys, tree corrections and harvests, own management plans, `request_job()` |
+| `authenticated` + `role: curator` (**Curator**) | Team leads, trusted data managers | Everything above, plus UPDATE/DELETE on field-data tables, writes to `climate_pathways` / `management_regimes`, resolving tree-change conflicts, any management plan, every job, and managing read-only/contributor accounts |
 | `authenticated` + `role: admin` (**Administrator**) | Lab administrators | Everything above, plus granting `curator` and `admin` |
-| `service_role` | The lab administrator, import scripts, connectors | Full access, bypasses RLS; the only caller of the five connector RPCs (`bulk_insert_readings`, `bulk_upsert_sensors`, `set_location_attributes`, `upsert_environment`, `refresh_soil_aggregates`); never share externally |
+| `service_role` | The lab administrator, import scripts, connectors | Full access, bypasses RLS; the only caller of the seven connector RPCs (`bulk_insert_readings`, `bulk_upsert_sensors`, `set_location_attributes`, `upsert_environment`, `refresh_soil_aggregates`, `replace_site_checklist`, `set_soil_map_unit`); never share externally |
 
-Field-data tables are the ones where a bad edit or delete actually costs something (cited measurements, growth-sim inputs): `trees`, `stems`, `point_clouds`, `environments`, `images`, `phenology_observations`, `deadwood`, `ground_vegetation`, `qsms`, `tree_graph_edges`, `roots`, `crown_foliage_profiles`, `simulation_runs`. `sensor_readings` is insert-only for every account: nobody but `service_role` can update or delete a reading. Lookup tables (`variant_types`, `sensor_types`, morphology lookups, …) are not writable by any account. The full table-by-table rules are in [api-spec.md §2.2](api-spec.md#22-authorization-role-tiers-via-rls); the policies live in `supabase/migrations/` and call the `shared.is_contributor()` / `is_curator()` / `is_admin()` helpers.
+Field-data tables are the ones where a bad edit or delete actually costs something (cited measurements, growth-sim inputs): `trees`, `stems`, `point_clouds`, `environments`, `images`, `phenology_observations`, `deadwood`, `ground_vegetation`, `qsms`, `tree_graph_edges`, `roots`, `crown_foliage_profiles`, `simulation_runs`. `sensor_readings` is insert-only for every account: nobody but `service_role` can update or delete a reading. Rows that hang off a tree, sensor or QSM (stems, readings, roots, crown profiles, phenology, QSMs, cylinders, graph edges) can be added only where the parent's dataset is writable for the caller, the same rule as for trees and sensors themselves. Lookup tables (`variant_types`, `sensor_types`, morphology lookups, …) are not writable by any account. The full table-by-table rules are in [api-spec.md §2.2](api-spec.md#22-authorization-role-tiers-via-rls); the policies live in `supabase/migrations/` and call the `shared.is_contributor()` / `is_curator()` / `is_admin()` helpers.
 
 **Never share `SERVICE_ROLE_KEY` with external collaborators.** Give them an account (a curator creates it in the portal) for write access instead.
 
@@ -294,20 +324,22 @@ Minimum required fields when inserting into `trees`:
 
 | Field | Type | Example |
 |-------|------|---------|
-| `location_id` | integer | `1` (ecosense) or `2` (mathisle) |
-| `variant_type_id` | integer | `1` (original) |
+| `variant_id` | integer | the forest state the tree belongs to, e.g. a site's `baseline_2025` |
 | `position` | geometry | `"SRID=4326;POINT(7.877 48.268)"` (EWKT over REST; `ST_GeomFromText('POINT(7.877 48.268)', 4326)` in SQL) |
+
+`location_id`, `scenario_id` and `variant_type_id` are filled from the variant when left out;
+when given, they must match it, or the row is refused (`trees_variant_fkey`). Deleting a
+variant deletes its trees.
 
 Important for Unreal Engine:
 
 | Field | Notes |
 |-------|-------|
 | `species_id` | Links to species for asset selection |
-| `scenario_id` | Required for scenario/variant switching in UE |
 | `height_m` | Used for PCG tree scaling |
 | `age_years` | Used for Time Machine projection |
 
-All other columns: [Data Dictionary — trees.trees](database-dictionary.md). See [data/templates/DATA_PREPARATION_GUIDE.md](../data/templates/DATA_PREPARATION_GUIDE.md) for the full 23-column import template and field validation rules.
+All other columns: [Data Dictionary — trees.trees](database-dictionary.md). See [data/templates/DATA_PREPARATION_GUIDE.md](../data/templates/DATA_PREPARATION_GUIDE.md) for the full 24-column import template and field validation rules.
 
 ---
 
@@ -323,7 +355,7 @@ UPDATE trees.trees SET height_m = 22.5 WHERE tree_id = 1234;
 UPDATE trees.stems SET dbh_cm = 31.2 WHERE stem_id = 5678;
 ```
 
-**Automatic audit logging:** AFTER UPDATE triggers on `trees.trees`, `trees.stems`, `trees.phenology_observations`, `environments.environments`, and `point_clouds.point_clouds` log changes to the fields below into `shared.audit_log`. The log records the field name, old value, new value, timestamp, and the GoTrue user ID of whoever made the change. No manual action is required. `forest_floor.deadwood` and `forest_floor.ground_vegetation` are not audited (site/plot-level surveys, not per-tree records). Set `app.change_reason` with `SET LOCAL` before an UPDATE to record why a value changed.
+**Automatic audit logging:** AFTER UPDATE triggers on `trees.trees`, `trees.stems`, `trees.phenology_observations`, `environments.environments`, and `point_clouds.point_clouds` log changes to the fields below into `shared.audit_log`. The log records the field name, old value, new value, timestamp, and who made the change: the account's user ID when the change came with a token, otherwise the API role (`service_role`) or the database role a script connected as. No manual action is required. `forest_floor.deadwood` and `forest_floor.ground_vegetation` are not audited (site/plot-level surveys, not per-tree records). Set `app.change_reason` with `SET LOCAL` before an UPDATE to record why a value changed. Curators read the whole log; other accounts see only their own changes.
 
 Audited fields (as recorded in `audit_log.field_name`):
 
@@ -338,7 +370,7 @@ Audited fields (as recorded in `audit_log.field_name`):
 The point-cloud and phenology entries log again since migration `20261030120000`; before it,
 the trigger matched pre-rename table names and recorded nothing for those two tables.
 
-Changes to other fields (e.g., `species_id`, `measurement_date`) are not audited. To add a field, change the matching `WHEN '<table>' THEN` block of `shared.audit_update_trigger()` in a new migration (see `AGENTS.md` §"Schema Migrations"), following the existing pattern:
+Changes to other fields (e.g., `taxon_id`, `measurement_date`) are not audited. To add a field, change the matching `WHEN '<table>' THEN` block of `shared.audit_update_trigger()` in a new migration (see `AGENTS.md` §"Schema Migrations"), following the existing pattern:
 ```sql
 IF OLD.your_field IS DISTINCT FROM NEW.your_field THEN
     PERFORM shared.create_audit_log(
@@ -349,7 +381,8 @@ IF OLD.your_field IS DISTINCT FROM NEW.your_field THEN
 END IF;
 ```
 
-**Querying audit history:**
+**Querying audit history** (as a curator, or in `psql` as `supabase_admin`; the functions are
+not callable through the API since 2026-11-09):
 
 ```sql
 -- All changes to a specific tree variant; the first argument is the table name
@@ -360,9 +393,7 @@ SELECT * FROM shared.get_audit_history('trees', 1234);
 SELECT * FROM shared.recent_changes ORDER BY timestamp DESC LIMIT 50;
 ```
 
-**Reverting a change:**
-
-```sql
--- Revert a specific audit entry (creates a compensating log entry)
-SELECT shared.revert_field_change(<audit_log_id>, 'Corrected data entry error');
-```
+**Correcting a change:** write the old value back with an `UPDATE`, with
+`SET LOCAL app.change_reason = '...'` in the same transaction. The trigger logs the correction
+like any other change. (`shared.revert_field_change()` was removed on 2026-11-09: it logged a
+revert without changing the value.)

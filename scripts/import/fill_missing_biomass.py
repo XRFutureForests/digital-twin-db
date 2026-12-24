@@ -42,7 +42,7 @@ Three things constrain what this can fill:
    and recorded in the process description so the assumption is visible.
 
 Requires:
-    pip install "pylometree>=0.3.0"
+    pip install "pylometree>=0.5.0"
 
 Usage:
     python fill_missing_biomass.py             # apply
@@ -57,12 +57,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from utils.db import get_db_connection
+from utils.processes import upsert_process
 
 try:
     import pylometree
     from pylometree.registry.base import registry
 except ImportError:
-    print('pylometree not installed. Run: pip install "pylometree>=0.3.0"')
+    print('pylometree not installed. Run: pip install "pylometree>=0.5.0"')
     sys.exit(1)
 
 # IPCC 2006 default carbon fraction of dry matter for temperate species.
@@ -73,13 +74,14 @@ CARBON_FRACTION = 0.47
 # Scots pine (Pinus sylvestris) is registered in pylometree but excluded here:
 # its two Zianis entries were both fitted on 2-16 cm saplings, and Forrester's
 # Table A.5 has no diameter-only row for it.
+# The fitted DBH range comes from the registry entry (`d_min` / `d_max`).
 PREFERRED = {
-    "Abies alba":            ("forrester2017_abies_alba_agb",               (5.7, 57.7)),
-    "Fagus sylvatica":       ("forrester2017_fagus_sylvatica_agb",          (1.0, 84.0)),
-    "Larix decidua":         ("forrester2017_larix_decidua_agb",            (4.0, 90.1)),
-    "Picea abies":           ("forrester2017_picea_abies_agb",              (1.0, 82.0)),
-    "Quercus robur":         ("forrester2017_quercus_robur_agb",            (5.9, 67.5)),
-    "Pseudotsuga menziesii": ("zianis2005_eq526_pseudotsuga_menziesii_agb", (5.0, None)),
+    "Abies alba":            "forrester2017_abies_alba_agb",
+    "Fagus sylvatica":       "forrester2017_fagus_sylvatica_agb",
+    "Larix decidua":         "forrester2017_larix_decidua_agb",
+    "Picea abies":           "forrester2017_picea_abies_agb",
+    "Quercus robur":         "forrester2017_quercus_robur_agb",
+    "Pseudotsuga menziesii": "zianis2005_eq526_pseudotsuga_menziesii_agb",
 }
 
 PROCESS = {
@@ -108,40 +110,6 @@ PROCESS = {
 }
 
 
-def ensure_process(cur, version: str) -> int:
-    """Return the process id, creating or refreshing the row as needed.
-
-    shared.Processes is UNIQUE on (process_name, version) -- not on
-    algorithm_name -- so a changed algorithm at the same version has to update
-    the existing row rather than insert beside it.
-    """
-    cur.execute(
-        """SELECT process_id FROM shared.processes
-           WHERE process_name = %s AND version = %s""",
-        (PROCESS["process_name"], version),
-    )
-    row = cur.fetchone()
-    if row:
-        cur.execute(
-            """UPDATE shared.processes
-               SET algorithm_name = %s, description = %s, author = %s,
-                   citation = %s, category = %s, updated_at = now()
-               WHERE process_id = %s""",
-            (PROCESS["algorithm_name"], PROCESS["description"], PROCESS["author"],
-             PROCESS["citation"], PROCESS["category"], row[0]),
-        )
-        return row[0]
-    cur.execute(
-        """INSERT INTO shared.processes
-             (process_name, algorithm_name, version, description, author, citation, category)
-           VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING process_id""",
-        (PROCESS["process_name"], PROCESS["algorithm_name"], version,
-         PROCESS["description"], PROCESS["author"], PROCESS["citation"],
-         PROCESS["category"]),
-    )
-    return cur.fetchone()[0]
-
-
 def estimate(rows):
     """Run the preferred equation over (id, species, dbh, height) rows.
 
@@ -156,16 +124,16 @@ def estimate(rows):
     out_of_range: dict[str, int] = {}
 
     for row_id, species, dbh, height in rows:
-        pref = PREFERRED.get(species)
-        if pref is None:
+        model_id = PREFERRED.get(species)
+        if model_id is None:
             key = f"{species}: no published equation in Forrester 2017 or Zianis 2005"
             skipped[key] = skipped.get(key, 0) + 1
             continue
-        model_id, (dmin, dmax) = pref
         entry = registry.get(model_id)
+        dmin, dmax = entry.d_min, entry.d_max
         d, h = float(dbh), float(height)
 
-        if d < dmin:
+        if dmin is not None and d < dmin:
             key = (f"{species}: DBH below fitted {dmin} cm "
                    f"(downward extrapolation unreliable)")
             skipped[key] = skipped.get(key, 0) + 1
@@ -215,7 +183,7 @@ def main() -> None:
     sql = """
         SELECT t.tree_id, sp.scientific_name, st.dbh_cm, t.height_m
         FROM trees.trees t
-        JOIN shared.species sp USING (species_id)
+        JOIN shared.taxa sp USING (taxon_id)
         JOIN trees.stems st ON st.tree_id = t.tree_id AND st.stem_number = 1
         JOIN shared.locations l ON l.location_id = t.location_id
         WHERE st.dbh_cm IS NOT NULL AND t.height_m IS NOT NULL
@@ -242,7 +210,7 @@ def main() -> None:
     gsql = """
         SELECT g.growth_simulation_id, sp.scientific_name, g.dbh_cm, g.height_m
         FROM trees.growth_simulations g
-        JOIN shared.species sp ON sp.species_id = g.species_id
+        JOIN shared.taxa sp ON sp.taxon_id = g.taxon_id
         LEFT JOIN shared.locations l ON l.location_id = g.location_id
         WHERE g.dbh_cm IS NOT NULL AND g.height_m IS NOT NULL
     """
@@ -265,7 +233,7 @@ def main() -> None:
         return
 
     version = pylometree.__version__
-    process_id = ensure_process(cur, version)
+    process_id = upsert_process(cur, PROCESS, version)
     print(f"Provenance: shared.Processes id {process_id} (pylometree {version})")
 
     cur.execute(
