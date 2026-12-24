@@ -5,7 +5,11 @@ Replace canopy heights that thin trees carry as their own (E309, OD-128).
 Finds the groups with utils/canopy_heights.py and gives each of their trees the height of a Naslund
 curve fitted to the laser-scanned trees ('measured_tls') of the same site and species below
 FIT_BELOW_CM. Thicker trees stay out of the fit: they pull the curve up for the thinnest trees and
-down at 15 to 20 cm. Hold-out error below 20 cm DBH, 324 scanned ECOSENSE beeches: 3.3 m RMSE.
+down at 15 to 20 cm.
+
+Limit: the heights are estimates, marked as such in height_source. They are right on average, not
+per tree: hold-out error of a single tree 3.3 m (RMSE, 324 scanned ECOSENSE beeches below 20 cm
+DBH), and at 15 to 20 cm the curve is about 1 m too low on average.
 
 Run after import_tls_heights.py, which gives every tree with a sure scan its own height, and before
 fill_missing_heights.py, which refuses to fit while such a group is left.
