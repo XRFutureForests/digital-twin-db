@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Allometry from pylometree 0.5.0**
+
+Changed:
+- `environment.yml` pins `pylometree` to `v0.5.0`. Recreate or update the conda environment.
+- `fill_missing_biomass.py` reads each equation's fitted diameter range from `pylometree` instead of keeping
+  its own copy. The ranges and results are unchanged.
+
 **Growth session contract, version 1 (XRFF-805)**
 
 Added:

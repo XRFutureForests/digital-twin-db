@@ -42,7 +42,7 @@ Three things constrain what this can fill:
    and recorded in the process description so the assumption is visible.
 
 Requires:
-    pip install "pylometree>=0.3.0"
+    pip install "pylometree>=0.5.0"
 
 Usage:
     python fill_missing_biomass.py             # apply
@@ -63,7 +63,7 @@ try:
     import pylometree
     from pylometree.registry.base import registry
 except ImportError:
-    print('pylometree not installed. Run: pip install "pylometree>=0.3.0"')
+    print('pylometree not installed. Run: pip install "pylometree>=0.5.0"')
     sys.exit(1)
 
 # IPCC 2006 default carbon fraction of dry matter for temperate species.
@@ -74,13 +74,14 @@ CARBON_FRACTION = 0.47
 # Scots pine (Pinus sylvestris) is registered in pylometree but excluded here:
 # its two Zianis entries were both fitted on 2-16 cm saplings, and Forrester's
 # Table A.5 has no diameter-only row for it.
+# The fitted DBH range comes from the registry entry (`d_min` / `d_max`).
 PREFERRED = {
-    "Abies alba":            ("forrester2017_abies_alba_agb",               (5.7, 57.7)),
-    "Fagus sylvatica":       ("forrester2017_fagus_sylvatica_agb",          (1.0, 84.0)),
-    "Larix decidua":         ("forrester2017_larix_decidua_agb",            (4.0, 90.1)),
-    "Picea abies":           ("forrester2017_picea_abies_agb",              (1.0, 82.0)),
-    "Quercus robur":         ("forrester2017_quercus_robur_agb",            (5.9, 67.5)),
-    "Pseudotsuga menziesii": ("zianis2005_eq526_pseudotsuga_menziesii_agb", (5.0, None)),
+    "Abies alba":            "forrester2017_abies_alba_agb",
+    "Fagus sylvatica":       "forrester2017_fagus_sylvatica_agb",
+    "Larix decidua":         "forrester2017_larix_decidua_agb",
+    "Picea abies":           "forrester2017_picea_abies_agb",
+    "Quercus robur":         "forrester2017_quercus_robur_agb",
+    "Pseudotsuga menziesii": "zianis2005_eq526_pseudotsuga_menziesii_agb",
 }
 
 PROCESS = {
@@ -123,16 +124,16 @@ def estimate(rows):
     out_of_range: dict[str, int] = {}
 
     for row_id, species, dbh, height in rows:
-        pref = PREFERRED.get(species)
-        if pref is None:
+        model_id = PREFERRED.get(species)
+        if model_id is None:
             key = f"{species}: no published equation in Forrester 2017 or Zianis 2005"
             skipped[key] = skipped.get(key, 0) + 1
             continue
-        model_id, (dmin, dmax) = pref
         entry = registry.get(model_id)
+        dmin, dmax = entry.d_min, entry.d_max
         d, h = float(dbh), float(height)
 
-        if d < dmin:
+        if dmin is not None and d < dmin:
             key = (f"{species}: DBH below fitted {dmin} cm "
                    f"(downward extrapolation unreliable)")
             skipped[key] = skipped.get(key, 0) + 1
