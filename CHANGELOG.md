@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Fixed:
 - The full rebuild in the RUNBOOK includes `import_tls_heights.py`; a rebuild by the old list lost the ECOSENSE scan heights.
+- Thin trees that carry the height of the canopy above them (142 ECOSENSE beeches below 20 cm DBH) get the
+  height of the site's scanned trees with `replace_canopy_heights.py`. New `height_source` value
+  `allometric_fitted_site_scan`. `fill_missing_heights.py` stops while such trees are left, because they
+  bend its curves.
 
 ## [3.0.0] - 2026-12-24
 

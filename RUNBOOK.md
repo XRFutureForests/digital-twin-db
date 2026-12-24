@@ -283,6 +283,9 @@ docker exec -i dftdb-db psql -U supabase_admin -d postgres < scripts/seed/ecosen
 # ECOSENSE beech heights from the matched TLS stems; after the canopy fix, before the derived-value
 # fills (needs lidar-to-unreal beside this repo; dry run without --apply)
 python scripts/import/import_tls_heights.py --apply
+# thin trees still at canopy height (no sure scan of their own) -> curve of the scanned trees;
+# fill_missing_heights.py refuses to fit while any are left (preview without --apply)
+python scripts/import/replace_canopy_heights.py --apply
 # fully mapped sites: one census plot per site, existing plots under it (stand summaries need it)
 docker exec -i dftdb-db psql -U supabase_admin -d postgres < scripts/seed/census_site_plots.sql
 # campaigns of both sites, ECOSENSE inventory extent as its census plot, first observations;

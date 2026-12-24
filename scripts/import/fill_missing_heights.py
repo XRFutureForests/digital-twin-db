@@ -42,6 +42,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
+from utils.canopy_heights import MEASURED, copied_groups, measured_trees
 from utils.db import get_db_connection
 
 try:
@@ -57,7 +58,6 @@ PLAUSIBLE_ASYMPTOTE_M = (8.0, 75.0)
 SPECIES_SOURCE = "allometric_fitted_species"
 LEAF_TYPE_SOURCE = "allometric_fitted_leaf_type"
 REFILLED = ("allometric_pylometree", SPECIES_SOURCE, LEAF_TYPE_SOURCE)
-MEASURED = ("measured", "measured_tls")
 # Marteloscope plots stay out of the fit (owner 2026-11-18): adding them shifted silver fir
 # 2.7-3.5 m and raised the held-out RMSE of the other sites' measured trees (3.82 -> 3.98 m).
 EXCLUDED_FROM_FIT = ("klosterwald", "mooswald", "rosskopf")
@@ -119,6 +119,12 @@ def main():
     args = parser.parse_args()
 
     conn = get_db_connection()
+    if copied := copied_groups(measured_trees(conn)):
+        print("ERROR: thin trees carry canopy heights and would bend the curves; "
+              "run replace_canopy_heights.py --apply first:")
+        for group in copied:
+            print(f"  {group}")
+        return 1
     training = fetch(
         conn,
         "t.height_source IN %s AND t.height_m > 1.3 AND t.location_id NOT IN "

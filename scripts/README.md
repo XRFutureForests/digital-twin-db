@@ -16,6 +16,7 @@ scripts/
 │   ├── link_sensors_to_trees.py    # Link sensors to trees (writes sensor_ref)
 │   ├── fill_missing_heights.py     # Backfill height_m from H-D curves fitted to measured trees
 │   ├── import_tls_heights.py       # Ecosense beech heights from the TLS reference (dry run; --apply)
+│   ├── replace_canopy_heights.py   # Thin trees at canopy height -> scan height curve (preview; --apply)
 │   ├── fill_missing_ages.py        # age_years of projected trees (estimation from height suspended)
 │   └── fill_missing_biomass.py     # Backfill biomass_kg / carbon_content_kg (Zianis 2005 AGB)
 ├── seed/                     # Optional demo/test data (never auto-applied)
