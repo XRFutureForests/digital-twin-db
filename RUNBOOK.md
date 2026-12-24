@@ -280,6 +280,9 @@ python scripts/import/import_trees.py data/imports/mathisle_trees_import.csv --v
 docker exec -i dftdb-db psql -U supabase_admin -d postgres < scripts/seed/ecosense_zwisel_stem.sql
 # 396 ecosense TLS canopy heights -> yield-table heights; before the derived-value fills
 docker exec -i dftdb-db psql -U supabase_admin -d postgres < scripts/seed/ecosense_canopy_height_fix.sql
+# ECOSENSE beech heights from the matched TLS stems; after the canopy fix, before the derived-value
+# fills (needs lidar-to-unreal beside this repo; dry run without --apply)
+python scripts/import/import_tls_heights.py --apply
 # fully mapped sites: one census plot per site, existing plots under it (stand summaries need it)
 docker exec -i dftdb-db psql -U supabase_admin -d postgres < scripts/seed/census_site_plots.sql
 # campaigns of both sites, ECOSENSE inventory extent as its census plot, first observations;
