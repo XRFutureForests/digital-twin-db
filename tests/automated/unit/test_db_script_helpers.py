@@ -74,6 +74,17 @@ def test_every_importer_spec_is_complete():
         assert {"process_name", *PROCESS_FIELDS} <= keys, name
 
 
+def test_biomass_skips_below_and_flags_above_the_fitted_range():
+    # Forrester 2017 Table A.5: Abies alba was fitted on 5.7-57.7 cm.
+    from fill_missing_biomass import estimate
+
+    filled, skipped, extrapolated = estimate(
+        [(1, "Abies alba", 5.0, 5.0), (2, "Abies alba", 30.0, 20.0), (3, "Abies alba", 60.0, 30.0)]
+    )
+    assert [row_id for row_id, _, _ in filled] == [2, 3]
+    assert list(skipped.values()) == [1] and list(extrapolated.values()) == [1]
+
+
 def test_lit():
     assert lit(None) == "NULL"
     assert lit(True) == "true" and lit(False) == "false"
