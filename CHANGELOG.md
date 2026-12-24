@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Fixed:
+- The full rebuild in the RUNBOOK includes `import_tls_heights.py`; a rebuild by the old list lost the ECOSENSE scan heights.
+
 ## [3.0.0] - 2026-12-24
 
 **Upgrading from 2.0.3.** Breaking: `shared.species` is now `shared.taxa` (`species_id` -> `taxon_id` in the
