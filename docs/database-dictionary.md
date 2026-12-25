@@ -1,7 +1,7 @@
 # Data Dictionary
 
 > **Generated** by `scripts/utils/generate_schema_docs.py` from the database, as of migration
-> `20261208100000_planning_locations`. Do not edit by hand: change the schema (and its `COMMENT ON`s) with a
+> `20261224200000_growth_simulations_base_tree_index`. Do not edit by hand: change the schema (and its `COMMENT ON`s) with a
 > migration, then regenerate. The descriptions are the comments stored in the database.
 > How the schemas fit together, conventions and design notes: [database-schema.md](database-schema.md).
 
@@ -1934,7 +1934,7 @@ Crop trees and removal marks per plan. A mark never changes the tree; it takes e
 |---|---|---|---|---|---|
 | `plan_id` | integer |  |  | `management.plans.plan_id` (cascade) |  |
 | `tree_entity_id` | uuid |  |  |  | trees.trees.tree_entity_id: the tree across all its versions. Must exist in the plan's base variant. |
-| `role` | text |  |  |  |  |
+| `role` | text |  |  |  | crop_tree = crop tree (Zukunftsbaum), stays and is favoured; removal = marked for removal; habitat_tree = kept for good as a habitat tree. apply_plan never harvests a crop or habitat tree. |
 | `crop_tree_entity_id` | uuid | yes |  |  |  |
 | `quality_rvr` | character(1) | yes |  |  |  |
 | `dbh_cm` | double precision | yes |  |  |  |
@@ -1946,7 +1946,7 @@ Crop trees and removal marks per plan. A mark never changes the tree; it takes e
 | `created_at` | timestamp with time zone |  | `now()` |  |  |
 | `created_by` | character varying(200) | yes |  |  |  |
 
-Constraints: `CHECK ((role = ANY (ARRAY['crop_tree'::text, 'removal'::text])))`; primary key (plan_id, tree_entity_id).
+Constraints: `CHECK ((role = ANY (ARRAY['crop_tree'::text, 'removal'::text, 'habitat_tree'::text])))`; primary key (plan_id, tree_entity_id).
 
 ## field
 
