@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 Fixed:
+- `fill_missing_heights.py` no longer rewrites heights it filled before. It fills empty heights only; `--refit N`
+  rewrites filled ones and stops when the number that would change is not N.
 - The full rebuild in the RUNBOOK includes `import_tls_heights.py`; a rebuild by the old list lost the ECOSENSE scan heights.
 - Thin trees that carry the height of the canopy above them (142 ECOSENSE beeches below 20 cm DBH) get the
   height of the site's scanned trees with `replace_canopy_heights.py`. New `height_source` value
