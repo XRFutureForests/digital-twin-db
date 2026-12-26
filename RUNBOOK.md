@@ -308,6 +308,7 @@ python scripts/import/predict_microhabitats.py apply --location ecosense mathisl
 
 # 4. derived values, in this order (each takes --dry-run). Heights are fitted per species to
 #    the measured trees; a changed height clears crown, volume, age and biomass for the rest.
+#    Only empty heights are filled; rewriting filled ones needs --refit N (XRFF-831).
 python scripts/import/fill_missing_heights.py
 (cd ../silva-connector && docker compose -f docker/docker-compose.yml run --rm silvar \
    Rscript /work/scripts/fill_allometry.R)          # crown + volume; needs PGPASSWORD
