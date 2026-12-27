@@ -6,7 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Added:
+- `scripts/export/replay_week.py`: a recorded week of sap flow, stem water potential, soil moisture and
+  weather as one file for the Unreal scene (read-only, gaps stay `null`).
+
 Fixed:
+- Host scripts could not connect through the pooler ("server closed the connection unexpectedly"): libpq's
+  GSS encryption request is now switched off in `scripts/utils/db.py`.
 - `fill_missing_heights.py` no longer rewrites heights it filled before. It fills empty heights only; `--refit N`
   rewrites filled ones and stops when the number that would change is not N.
 - The full rebuild in the RUNBOOK includes `import_tls_heights.py`; a rebuild by the old list lost the ECOSENSE scan heights.

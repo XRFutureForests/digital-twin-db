@@ -47,4 +47,5 @@ def get_db_connection():
         password=POSTGRES_PASSWORD,
         database=POSTGRES_DATABASE,
         port=POSTGRES_PORT,
+        gssencmode="disable",  # Supavisor drops a connection that asks for GSS encryption first
     )
