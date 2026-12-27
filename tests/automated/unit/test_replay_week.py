@@ -15,7 +15,7 @@ def week(**tree) -> ReplayWeek:
               "soil_middle_pct": [None, None], "soil_edge_pct": [None, None]} | tree
     return ReplayWeek(
         "ecosense", "2025-07-01T00:00:00+02:00", 2, 32632, "modelled", [0.0, 1.5], [0.0, 100.0], [15.0, 16.0],
-        [60.0, 65.0], [ReplayTree(766, "European Beech", 416758.8, 5346761.0, 29.5, 39.15, 8.6, **series)],
+        [60.0, 65.0], [ReplayTree(766, "0b1c", "European Beech", 416758.8, 5346761.0, 29.5, 39.15, 8.6, **series)],
     )
 
 
@@ -46,7 +46,7 @@ def test_file_round_trip_keeps_gaps_and_the_names_the_scene_reads(tmp_path):
     assert (doc["format"], doc["version"]) == ("xrff-replay-week", 1)
     assert doc["trees"][0]["swp_mpa"] == [None, None]
     assert set(doc["trees"][0]) == {
-        "tree_id", "species", "x_utm", "y_utm", "height_m", "dbh_cm", "crown_width_m",
+        "tree_id", "tree_entity_id", "species", "x_utm", "y_utm", "height_m", "dbh_cm", "crown_width_m",
         "sap_l_h", "swp_mpa", "soil_stem_pct", "soil_middle_pct", "soil_edge_pct",
     }
     assert not written.trees[0].complete and week().trees[0].complete

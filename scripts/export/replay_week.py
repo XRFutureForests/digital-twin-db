@@ -50,6 +50,7 @@ def _check(name: str, series: Sequence, hours: int, low: float, high: float) -> 
 @dataclass
 class ReplayTree:
     tree_id: int
+    tree_entity_id: str  # the key the scene's sensor stacks carry
     species: str
     x_utm: float
     y_utm: float
@@ -186,20 +187,20 @@ def export_week(cur, site: str, start: str, days: int) -> ReplayWeek:
 
     sap_trees = sorted({tree for _, kind, _, tree, _ in sensors if kind == "sap_flow"})
     cur.execute(
-        """SELECT tree_id, species_name, original_x, original_y, height_m, dbh_cm, crown_width_m, source_crs
+        """SELECT tree_id, tree_entity_id::text, species_name, original_x, original_y, height_m, dbh_cm, crown_width_m, source_crs
              FROM public.ue_trees WHERE tree_id = ANY(%s) ORDER BY tree_id""",
         (sap_trees,),
     )
     rows = cur.fetchall()
     if len(rows) != len(sap_trees):
         raise RuntimeError(f"{len(sap_trees)} sap flow trees, {len(rows)} rows in ue_trees")
-    epsg = {r[7] for r in rows}
+    epsg = {r[8] for r in rows}
     if len(epsg) != 1:
         raise RuntimeError(f"trees in several coordinate systems: {epsg}")
 
     empty: Series = [None] * hours
     trees = []
-    for tree_id, species, x, y, height, dbh, crown, _ in rows:
+    for tree_id, entity, species, x, y, height, dbh, crown, _ in rows:
         mine = [s for s in sensors if s[3] == tree_id]
         sap = [data[s[0]] for s in mine if s[1] == "sap_flow"]
         # the MPa channel where a tree has both; the bar channel is the same probe times ten
@@ -213,7 +214,7 @@ def export_week(cur, site: str, start: str, days: int) -> ReplayWeek:
             for ring in RINGS
         }
         trees.append(ReplayTree(
-            tree_id, species, float(x), float(y), float(height), float(dbh), float(crown),
+            tree_id, entity, species, float(x), float(y), float(height), float(dbh), float(crown),
             sap_l_h=clean_sap(sap[0]) if sap else empty, swp_mpa=clean_swp(potential), **soil,
         ))
     return ReplayWeek(site, begin.isoformat(), hours, epsg.pop(), "open-meteo ERA5 (modelled)", trees=trees, **weather)
