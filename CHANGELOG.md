@@ -8,7 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Added:
 - `scripts/export/replay_week.py`: a recorded week of sap flow, stem water potential, soil moisture and
-  weather as one file for the Unreal scene (read-only, gaps stay `null`).
+  weather as one file for the Unreal scene (read-only, gaps stay `null`). `--rain-from` takes the rain measured
+  on the tower from an archive pull of the source instead of the modelled one.
 
 Fixed:
 - Host scripts could not connect through the pooler ("server closed the connection unexpectedly"): libpq's
