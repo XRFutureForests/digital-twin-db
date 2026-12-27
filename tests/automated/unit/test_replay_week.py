@@ -1,13 +1,15 @@
 """The baked sensor week: cleaning rules on hand-worked series, and the file as the scene reads it."""
 
+import gzip
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[3] / "scripts" / "export"))
-from replay_week import ReplayTree, ReplayWeek, clean_sap, clean_swp, ring_mean  # noqa: E402
+from replay_week import ReplayTree, ReplayWeek, clean_sap, clean_swp, measured_rain, ring_mean  # noqa: E402
 
 
 def week(**tree) -> ReplayWeek:
@@ -57,3 +59,15 @@ def test_file_round_trip_keeps_gaps_and_the_names_the_scene_reads(tmp_path):
 def test_values_out_of_range_or_of_the_wrong_length_fail(bad):
     with pytest.raises(ValueError):
         week(**bad)
+
+
+def test_measured_rain_sums_the_tower_gauge_by_hour_and_refuses_a_gap(tmp_path):
+    (tmp_path / "catalogue.json").write_text(json.dumps({"g": {
+        "LocationIdentifier": "Ecosense_MainTower", "Parameter": "PrecipIncrem", "Label": "+47m"}}))
+    (tmp_path / "data" / "g").mkdir(parents=True)
+    rows = "2025-06-30T23:30:00+01:00,0.2\n2025-07-01T00:00:00+01:00,0.5\n2025-07-01T00:59:00+01:00,0.0\n"
+    (tmp_path / "data" / "g" / "x.csv.gz").write_bytes(gzip.compress(rows.encode()))
+    start = datetime.fromisoformat("2025-07-01T00:00:00+02:00")  # 23:00 at the logger's +01:00
+    assert measured_rain(tmp_path, start, 2) == [0.2, 0.5]
+    with pytest.raises(RuntimeError, match="1 of 3 hours"):
+        measured_rain(tmp_path, start, 3)

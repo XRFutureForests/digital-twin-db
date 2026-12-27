@@ -9,19 +9,21 @@ and writer (stdlib only, so editor Python can import this module). One value per
     python scripts/export/replay_week.py 2025-07-01T00:00:00+02:00 data/output/replay/ecosense_2025-07-01.json
 
 Trees: every tree of the site with a sap flow sensor. Weather: the site's Open-Meteo series (modelled
-ERA5, not measured on site; the measured tower series are not in the database). Stem radial variation
-is left out: the database holds it as raw millivolts.
+ERA5, not measured on site). Rain measured on the tower replaces the modelled one with ``--rain-from`` and a
+folder of ``aquarius_connector.pull`` that covers the week; ``--update`` does that on an existing file
+without the database. Stem radial variation is left out: the database holds it as raw millivolts.
 """
 
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import statistics
 import sys
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -164,6 +166,26 @@ def _hourly(cur, sensor_ids: list[int], start: datetime, hours: int, how: str) -
     return out
 
 
+RAIN_SERIES = ("Ecosense_MainTower", "PrecipIncrem", "+47m")  # above the canopy, raw 1-minute increments, mm
+
+
+def measured_rain(pull_dir: Path, start: datetime, hours: int) -> Series:
+    """Hourly sums of the tower rain gauge from an archive pull folder; every hour must have a reading."""
+    catalogue = json.loads((pull_dir / "catalogue.json").read_text(encoding="utf-8"))
+    (uid,) = [u for u, t in catalogue.items()
+              if (t["LocationIdentifier"], t["Parameter"], t["Label"]) == RAIN_SERIES]
+    sums: Series = [None] * hours
+    for chunk in sorted((pull_dir / "data" / uid).glob("*.csv.gz")):
+        for line in gzip.decompress(chunk.read_bytes()).decode("ascii").splitlines():
+            stamp, value = line.split(",", 1)
+            hour = (datetime.fromisoformat(stamp) - start) // timedelta(hours=1)
+            if value and 0 <= hour < hours:
+                sums[hour] = (sums[hour] or 0.0) + float(value)
+    if None in sums:
+        raise RuntimeError(f"measured rain: {sums.count(None)} of {hours} hours without a reading")
+    return [round(v, 3) for v in sums]
+
+
 def export_week(cur, site: str, start: str, days: int) -> ReplayWeek:
     begin, hours = datetime.fromisoformat(start), days * 24
     cur.execute(
@@ -226,18 +248,29 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("out", type=Path)
     ap.add_argument("--days", type=int, default=7)
     ap.add_argument("--site", default="ecosense")
+    ap.add_argument("--rain-from", type=Path, help="archive pull folder; its tower rain replaces the modelled rain")
+    ap.add_argument("--update", action="store_true", help="change the existing file OUT, no database")
     args = ap.parse_args(argv)
 
-    sys.path.insert(0, str(Path(__file__).parents[1]))
-    from utils.db import get_db_connection
+    if args.update:
+        week = ReplayWeek.load(args.out)
+        if week.start != datetime.fromisoformat(args.start).isoformat():
+            raise RuntimeError(f"{args.out} starts {week.start}, not {args.start}")
+    else:
+        sys.path.insert(0, str(Path(__file__).parents[1]))
+        from utils.db import get_db_connection
 
-    conn = get_db_connection()
-    try:
-        conn.set_session(readonly=True)
-        with conn.cursor() as cur:
-            week = export_week(cur, args.site, args.start, args.days)
-    finally:
-        conn.close()
+        conn = get_db_connection()
+        try:
+            conn.set_session(readonly=True)
+            with conn.cursor() as cur:
+                week = export_week(cur, args.site, args.start, args.days)
+        finally:
+            conn.close()
+    if args.rain_from:
+        source = "rain: measured, Ecosense tower +47 m; radiation, air temperature, humidity: Open-Meteo ERA5 (modelled)"
+        rain = measured_rain(args.rain_from, datetime.fromisoformat(week.start), week.hours)
+        week = replace(week, rain_mm=rain, weather_source=source)
     week.save(args.out)
     for t in week.trees:
         got = " ".join(
