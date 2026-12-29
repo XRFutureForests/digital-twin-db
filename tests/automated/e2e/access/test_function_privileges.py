@@ -33,7 +33,8 @@ BASE_SCHEMAS = ("shared", "trees", "sensor", "point_clouds", "environments", "im
 # Row-level security helpers: each answers only about the caller's own token.
 POLICY_HELPERS = {
     "shared.has_restricted_campaigns", "shared.hidden_observation_ids", "shared.hidden_point_cloud_ids",
-    "shared.hidden_qsm_ids", "shared.hidden_sensor_ids", "shared.hidden_tree_ids", "shared.is_admin",
+    "shared.hidden_qsm_ids", "shared.hidden_sensor_ids", "shared.hidden_tree_entity_ids", "shared.hidden_tree_ids",
+    "shared.is_admin",
     "shared.is_contributor", "shared.is_curator", "shared.my_curated_team_ids", "shared.my_team_ids",
     "shared.readable_campaign_ids", "shared.writable_campaign_ids", "shared.writable_observation_ids",
 }
@@ -42,6 +43,8 @@ ALLOWED = {
     "authenticated": POLICY_HELPERS | {
         "shared.may_manage_role", "shared.unwritable_tree_ids", "shared.unwritable_sensor_ids",
         "shared.unwritable_point_cloud_ids", "shared.unwritable_qsm_ids",
+        # names only within a team; the two tree functions check the contributor / curator tier themselves
+        "shared.user_display_name", "trees.record_corrections", "trees.resolve_change_conflict",
     },
 }
 
