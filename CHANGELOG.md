@@ -11,6 +11,11 @@ Added:
   weather as one file for the Unreal scene (read-only, gaps stay `null`). `--rain-from` takes the rain measured
   on the tower from an archive pull of the source instead of the modelled one.
 
+Changed:
+- `shared.user_display_name()` gives a name only to the account itself, members of a common team, curators and
+  admins; everyone else gets `unbekannt`. It no longer falls back to the part of the e-mail address before the @,
+  so an account without a display name shows as `unbekannt` too.
+
 Fixed:
 - Host scripts could not connect through the pooler ("server closed the connection unexpectedly"): libpq's
   GSS encryption request is now switched off in `scripts/utils/db.py`.
